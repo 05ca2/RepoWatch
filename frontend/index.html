@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark" data-accent="blue">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Repo Watch</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/favicon-64x64.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <script>
+      // 首屏渲染前按持久化偏好设置主题，避免暗色默认下闪白
+      (function () {
+        var theme = 'dark';
+        var accent = 'blue';
+        try {
+          var raw = window.localStorage.getItem('repo-watch-settings');
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') {
+              if (parsed.accent === 'blue' || parsed.accent === 'green' || parsed.accent === 'purple' || parsed.accent === 'orange' || parsed.accent === 'cyan') {
+                accent = parsed.accent;
+              }
+              if (parsed.theme === 'light') {
+                theme = 'light';
+              } else if (parsed.theme === 'system') {
+                theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+              }
+            }
+          }
+        } catch (err) {
+          // 非法 JSON 时使用默认暗色
+        }
+        var root = document.documentElement;
+        root.setAttribute('data-theme', theme);
+        root.setAttribute('data-accent', accent);
+        root.style.colorScheme = theme;
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

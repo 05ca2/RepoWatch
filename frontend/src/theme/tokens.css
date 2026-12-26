@@ -1,0 +1,117 @@
+/*
+ * 设计 token：暗色为默认主题（:root 即暗色值，不依赖 [data-theme="dark"]），
+ * [data-theme="light"] 覆盖；强调色由 <html data-accent="..."> 映射。
+ * 颜色一律写 hex/rgb 字面量，禁止 var() 链式引用，保证对比度单测可解析计算。
+ */
+:root {
+  color-scheme: dark;
+  --bg: #0f172a;
+  --bg-elevated: #1e293b;
+  --bg-hover: #273449;
+  --bg-subtle: #172033;
+  --text: #e2e8f0;
+  --text-muted: #94a3b8;
+  --border: #334155;
+  --accent: #3b82f6;
+  --accent-contrast: #ffffff;
+  --accent-soft: #1e3a5f;
+  --danger: #f87171;
+  --danger-bg: #3b1a1a;
+  --success: #4ade80;
+  --success-bg: #14331f;
+  --warning: #fbbf24;
+  --warning-bg: #3a2c0a;
+  --tone-add: #4ade80;
+  --tone-add-bg: #14331f;
+  --tone-modify: #60a5fa;
+  --tone-modify-bg: #172a4a;
+  --tone-delete: #f87171;
+  --tone-delete-bg: #3b1a1a;
+  --tone-rename: #fb923c;
+  --tone-rename-bg: #3d2410;
+  --tone-git: #c084fc;
+  --tone-git-bg: #2c1f42;
+  --tone-cloud: #22d3ee;
+  --tone-cloud-bg: #10303a;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f8fafc;
+  --bg-elevated: #ffffff;
+  --bg-hover: #f1f5f9;
+  --bg-subtle: #eef2f7;
+  --text: #0f172a;
+  --text-muted: #475569;
+  --border: #cbd5e1;
+  --accent: #2563eb;
+  --accent-contrast: #ffffff;
+  --accent-soft: #dbeafe;
+  --danger: #dc2626;
+  --danger-bg: #fee2e2;
+  --success: #16a34a;
+  --success-bg: #dcfce7;
+  --warning: #b45309;
+  --warning-bg: #fef3c7;
+  --tone-add: #16a34a;
+  --tone-add-bg: #dcfce7;
+  --tone-modify: #2563eb;
+  --tone-modify-bg: #dbeafe;
+  --tone-delete: #dc2626;
+  --tone-delete-bg: #fee2e2;
+  --tone-rename: #ea580c;
+  --tone-rename-bg: #ffedd5;
+  --tone-git: #7c3aed;
+  --tone-git-bg: #ede9fe;
+  --tone-cloud: #0891b2;
+  --tone-cloud-bg: #cffafe;
+  --shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
+}
+
+[data-accent='blue'] {
+  --accent: #3b82f6;
+}
+
+[data-accent='green'] {
+  --accent: #22c55e;
+}
+
+[data-accent='purple'] {
+  --accent: #a855f7;
+}
+
+[data-accent='orange'] {
+  --accent: #f97316;
+}
+
+[data-accent='cyan'] {
+  --accent: #06b6d4;
+}
+
+[data-theme='light'][data-accent='blue'] {
+  --accent: #2563eb;
+}
+
+[data-theme='light'][data-accent='green'] {
+  --accent: #16a34a;
+}
+
+[data-theme='light'][data-accent='purple'] {
+  --accent: #7c3aed;
+}
+
+[data-theme='light'][data-accent='orange'] {
+  --accent: #ea580c;
+}
+
+[data-theme='light'][data-accent='cyan'] {
+  --accent: #0891b2;
+}

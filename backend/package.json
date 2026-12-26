@@ -1,0 +1,36 @@
+{
+  "name": "@repo-watch/backend",
+  "version": "0.1.0",
+  "private": true,
+  "bin": {
+    "repo-watch": "dist/cli.js"
+  },
+  "scripts": {
+    "lint": "eslint src test --max-warnings=0",
+    "typecheck": "npm run build --workspace @repo-watch/shared && tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && vitest run --passWithNoTests=false",
+    "build": "npm run build --workspace @repo-watch/shared && tsup"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@fastify/static": "^11.0.0",
+    "@repo-watch/shared": "0.1.0",
+    "better-sqlite3": "^12.11.1",
+    "chokidar": "^4.0.3",
+    "fastify": "^5.12.10",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.12",
+    "@types/node": "^22.10.2",
+    "@typescript-eslint/eslint-plugin": "^8.18.1",
+    "@typescript-eslint/parser": "^8.18.1",
+    "eslint": "^9.17.0",
+    "tsup": "^8.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

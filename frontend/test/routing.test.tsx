@@ -1,0 +1,89 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { AppRoutes } from '../src/App';
+import { FakeEventSource } from './fakeEventSource';
+import { createFakeTransport } from './fakeTransport';
+import { REPO_ID_1, REPO_ID_2, REPO_ID_3, REPO_ID_4 } from './fixtures';
+
+function installFetchStub() {
+  const transport = createFakeTransport();
+  const fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+    transport(input, init),
+  );
+  vi.stubGlobal('fetch', fetchSpy);
+  return { transport, fetchSpy };
+}
+
+function renderAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <AppRoutes />
+    </MemoryRouter>,
+  );
+}
+
+describe('routing', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('renders Dashboard with repo cards and merged global timeline', async () => {
+    const { fetchSpy } = installFetchStub();
+    renderAt('/');
+    expect(screen.getByRole('heading', { name: '仓库概览' })).toBeInTheDocument();
+    expect(await screen.findByTestId(`repo-card-${REPO_ID_1}`)).toBeInTheDocument();
+    const card = within(screen.getByTestId(`repo-card-${REPO_ID_1}`));
+    expect(card.getByText('repo-watch')).toBeInTheDocument();
+    expect(card.getByText('本地')).toBeInTheDocument();
+    expect(card.getByText('运行中')).toBeInTheDocument();
+    expect(card.getByText(/2026-12-24 09:30:00/)).toBeInTheDocument();
+    expect(card.queryByTestId('sync-cloud')).not.toBeInTheDocument();
+    // 云端仓库展示云端轮询标签与同步状态
+    const cloudCard = within(screen.getByTestId(`repo-card-${REPO_ID_2}`));
+    expect(cloudCard.getByTestId('sync-cloud')).toHaveTextContent('云端轮询');
+    expect(cloudCard.getByText('运行中')).toBeInTheDocument();
+    const errorCard = within(screen.getByTestId(`repo-card-${REPO_ID_3}`));
+    expect(errorCard.getByText('异常')).toBeInTheDocument();
+    expect(errorCard.getByTestId('last-synced')).toHaveTextContent('尚未同步');
+    // 默认不展示已归档仓库
+    expect(screen.queryByText('legacy-tool')).not.toBeInTheDocument();
+
+    // 全局时间线按 timestamp 合并排序：seq19 (repo3, 09:22) 在 seq18 (repo2, 09:20) 之前
+    await screen.findByText('#19');
+    const list = screen.getByRole('list', { name: '事件列表' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('#19');
+    expect(items[1]).toHaveTextContent('#18');
+    expect(fetchSpy).toHaveBeenCalledWith('/api/repos', undefined);
+    expect(fetchSpy).toHaveBeenCalledWith('/api/status', undefined);
+  });
+
+  it('renders RepoDetail route with native EventSource', async () => {
+    installFetchStub();
+    renderAt(`/repos/${REPO_ID_1}`);
+    expect(await screen.findByRole('heading', { name: 'repo-watch' })).toBeInTheDocument();
+    expect(await screen.findByTestId('file-tree')).toBeInTheDocument();
+    expect(FakeEventSource.instances).toHaveLength(1);
+    expect(FakeEventSource.instances[0].url).toBe('/api/events/stream');
+    act(() => FakeEventSource.instances[0].emitOpen());
+    expect(screen.getByTestId('stream-state')).toHaveTextContent('实时连接正常');
+  });
+
+  it('renders ReposManage route with archived repo', async () => {
+    installFetchStub();
+    renderAt('/manage');
+    expect(screen.getByRole('heading', { name: '仓库管理' })).toBeInTheDocument();
+    const archived = await screen.findByTestId(`manage-repo-${REPO_ID_4}`);
+    expect(within(archived).getByTestId('archived-badge')).toBeInTheDocument();
+  });
+
+  it('renders Manual route at /manual with sidebar highlight', () => {
+    installFetchStub();
+    renderAt('/manual');
+    expect(screen.getByTestId('manual-page')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: '用户手册' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'CLI 命令' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '手册' })).toHaveAttribute('aria-current', 'page');
+  });
+});

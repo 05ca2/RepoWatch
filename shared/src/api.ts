@@ -1,0 +1,40 @@
+import { z } from 'zod';
+import { EventCategorySchema, EventSchema } from './event';
+import { RepositorySchema, WatchOptionsSchema } from './repository';
+
+export const PREVIEW_LIMIT_BYTES = 50 * 1024 * 1024;
+export const FileEntrySchema = z.object({
+  path: z.string(), name: z.string(), type: z.enum(['file', 'dir']),
+  size: z.number().nonnegative(), modifiedAt: z.string().datetime(), previewable: z.boolean(),
+});
+export type FileEntry = z.infer<typeof FileEntrySchema>;
+
+export const RegisterRepositoryBodySchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('local'), path: z.string(), watchOptions: WatchOptionsSchema.partial().optional() }),
+  z.object({ type: z.enum(['github', 'gitlab']), remoteUrl: z.string(), credentialId: z.string().uuid() }),
+]);
+export type RegisterRepositoryBody = z.infer<typeof RegisterRepositoryBodySchema>;
+export const ScanResultSchema = z.object({
+  found: z.array(z.object({ path: z.string(), name: z.string() })),
+  registered: z.array(RepositorySchema),
+});
+export type ScanResult = z.infer<typeof ScanResultSchema>;
+export const RepoStatusSchema = z.object({
+  id: z.string().uuid(), lastSyncedAt: z.string().datetime().nullable(), watcherState: z.enum(['running', 'stopped', 'error']),
+});
+export type RepoStatus = z.infer<typeof RepoStatusSchema>;
+export const StatusResponseSchema = z.object({ uptime: z.number().nonnegative(), repos: z.array(RepoStatusSchema) });
+export type StatusResponse = z.infer<typeof StatusResponseSchema>;
+export const CloudRepoSchema = z.object({ id: z.string(), name: z.string(), url: z.string().url() });
+export type CloudRepo = z.infer<typeof CloudRepoSchema>;
+export const CloudCredentialMetaSchema = z.object({ id: z.string().uuid(), platform: z.enum(['github', 'gitlab']), scopes: z.array(z.string()), createdAt: z.string().datetime() });
+export type CloudCredentialMeta = z.infer<typeof CloudCredentialMetaSchema>;
+export const ApiErrorBodySchema = z.object({ error: z.object({ code: z.string(), message: z.string(), details: z.record(z.unknown()).optional() }) });
+export type ApiErrorBody = z.infer<typeof ApiErrorBodySchema>;
+export const EventQuerySchema = z.object({
+  category: EventCategorySchema.optional(), action: z.string().optional(),
+  from: z.string().datetime().optional(), to: z.string().datetime().optional(), q: z.string().optional(),
+  page: z.coerce.number().int().positive().default(1), pageSize: z.coerce.number().int().positive().max(200).default(50),
+});
+export type EventQuery = z.input<typeof EventQuerySchema>;
+export { EventSchema };
