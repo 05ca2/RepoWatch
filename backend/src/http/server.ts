@@ -10,6 +10,8 @@ import { CredentialStore } from '../services/credentials';
 import { listFiles, openFile } from '../services/fileService';
 import { gitHistory } from '../services/gitHistory';
 import { ApiError, cloudApiError, errorCode, hostOriginGuard } from './security';
+import { WebhookSecretStore } from '../cloud/webhookSecret';
+import { registerWebhookRoutes, webhookConfigResponse } from '../cloud/webhook';
 import { CloudHttpError, type FetchLike } from '../cloud/cloudClient';
 import { listGithubRepos } from '../cloud/github';
 import { listGitlabRepos } from '../cloud/gitlab';
@@ -34,6 +36,7 @@ function attachment(reply: FastifyReply, filename: string): void {
 export async function createServer(services: HttpServices): Promise<FastifyInstance> {
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
   const credentials = new CredentialStore(services.configFile);
+  const webhookSecrets = new WebhookSecretStore(services.configFile);
   const transport: FetchLike = services.transport ?? { fetch: globalThis.fetch, now: () => Date.now() };
   const hub = sseHub(services.store);
   const heartbeat = setInterval(() => hub.heartbeat(), services.heartbeatMs ?? 15_000);
@@ -145,6 +148,17 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
     uptime: Math.floor((Date.now() - startedAt) / 1000),
     repos: services.registry.list().map(repository => ({ id: repository.id, lastSyncedAt: repository.lastSyncedAt, watcherState: services.watcherState?.(repository.id) ?? 'stopped' })),
   }));
+
+  // Phase 7 webhook intake: encapsulated scope (raw buffer parser + 1MB limit
+  // live only here), Host/Origin exempt via security.ts, secret management.
+  registerWebhookRoutes(app, { store: services.store, registry: services.registry, secrets: webhookSecrets });
+  app.get('/api/webhook/config', async () => webhookConfigResponse(webhookSecrets));
+  app.post('/api/webhook/secret/rotate', async (_request, reply) => {
+    const secret = webhookSecrets.rotate();
+    // The one contract-sanctioned plaintext response; the old secret is now
+    // dead and every platform hook must be updated by the user.
+    return reply.code(201).send({ secret });
+  });
 
   if (services.frontendDist && fs.existsSync(path.join(services.frontendDist, 'index.html'))) {
     await app.register(fastifyStatic, { root: services.frontendDist, index: ['index.html'] });

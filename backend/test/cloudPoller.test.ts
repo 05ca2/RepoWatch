@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CloudPoller, mapGithubEvent, mapGitlabEvent } from '../src/cloud/cloudPoller';
+import { EventSchema } from '@repo-watch/shared';
 import { AppDatabase } from '../src/store/db';
 import { EventStore } from '../src/store/eventStore';
 import { temporaryDirectory } from './helpers';
@@ -20,7 +21,11 @@ function headerOf(init: RequestInit | undefined, name: string): string | undefin
   const key = Object.keys(headers).find(candidate => candidate.toLowerCase() === name);
   return key ? headers[key] : undefined;
 }
-const githubPush = (id: string, size?: number) => ({ id, type: 'PushEvent', created_at: '2026-01-01T00:00:00Z', actor: { login: 'octo' }, payload: { ref: 'refs/heads/main', before: 'a'.repeat(40), after: 'b'.repeat(40), size, commits: size === undefined ? [{ id: '1' }] : undefined } });
+// Events API PushEvent carries `head` (never `after`) and no commit data:
+// commitCount is unknown → 0 (§3.3). head is derived from id so distinct
+// events have distinct dedup identities.
+const hash = (seed: string) => { let h = ''; for (let i = 0; i < 40; i++) h += ((seed.charCodeAt(i % seed.length) + i) % 16).toString(16); return h; };
+const githubPush = (id: string) => ({ id, type: 'PushEvent', created_at: '2026-01-01T00:00:00Z', actor: { login: 'octo' }, payload: { ref: 'refs/heads/main', before: 'a'.repeat(40), head: hash(id) } });
 const events = () => store.query({ repoId, page: 1, pageSize: 200 }).items;
 
 beforeEach(async () => {
@@ -32,12 +37,15 @@ afterEach(() => { store.close(); fs.rmSync(home, { recursive: true, force: true 
 
 describe('cloud event mapping', () => {
   it('maps GitHub push/PR/issue payloads with deterministic ids', () => {
-    const push = mapGithubEvent({ id: '10', raw: githubPush('10', 3) }, repoId)!;
-    expect(push.event).toMatchObject({ category: 'cloud', action: 'cloud_push', source: 'github', timestamp: '2026-01-01T00:00:00Z', detail: { action: 'cloud_push', ref: 'refs/heads/main', commitCount: 3, pusher: 'octo' } });
-    expect(mapGithubEvent({ id: '10', raw: githubPush('10') }, repoId)!.event.detail).toMatchObject({ commitCount: 1 });
+    const push = mapGithubEvent({ id: '10', raw: githubPush('10') }, repoId)!;
+    expect(push.event).toMatchObject({ category: 'cloud', action: 'cloud_push', source: 'github', timestamp: '2026-01-01T00:00:00Z', detail: { action: 'cloud_push', ref: 'refs/heads/main', afterHash: hash('10'), commitCount: 0, pusher: 'octo' } });
+    expect(mapGithubEvent({ id: '10', raw: githubPush('10') }, repoId)!.event.detail).toMatchObject({ commitCount: 0 }); // unknown, never fabricated
+    // Idealized PR payload (when html_url/user happen to exist):
     const pr = (action: string, merged?: boolean) => mapGithubEvent({ id: '11', raw: { id: '11', type: 'PullRequestEvent', created_at: '2026-01-01T00:00:00Z', payload: { action, pull_request: { number: 7, title: 't', merged, user: { login: 'u' }, html_url: 'https://github.com/o/r/pull/7' } } } }, repoId)!;
     expect(pr('opened').event.action).toBe('pr_open');
-    expect(pr('closed', true).event.action).toBe('pr_merge');
+    // Polling cannot know merged → closed is pr_close (conservative, §3.3);
+    // the dedup identity still collapses with the webhook's pr_merge.
+    expect(pr('closed', true).event.action).toBe('pr_close');
     expect(pr('closed', false).event.action).toBe('pr_close');
     expect(mapGithubEvent({ id: '12', raw: { id: '12', type: 'PullRequestEvent', payload: { action: 'synchronize', pull_request: {} } } }, repoId)).toBeNull();
     const issue = (action: string) => mapGithubEvent({ id: '13', raw: { id: '13', type: 'IssuesEvent', created_at: '2026-01-01T00:00:00Z', payload: { action, issue: { number: 2, title: 'i', user: { login: 'v' }, html_url: 'https://github.com/o/r/issues/2' } } } }, repoId)!;
@@ -45,7 +53,34 @@ describe('cloud event mapping', () => {
     expect(issue('closed').event.action).toBe('issue_close');
     expect(mapGithubEvent({ id: '14', raw: { id: '14', type: 'IssuesEvent', payload: { action: 'labeled' } } }, repoId)).toBeNull();
     expect(mapGithubEvent({ id: '15', raw: { id: '15', type: 'WatchEvent', payload: {} } }, repoId)).toBeNull();
-    expect(push.id).toBe(mapGithubEvent({ id: '10', raw: githubPush('10', 3) }, repoId)!.id);
+    expect(push.id).toBe(mapGithubEvent({ id: '10', raw: githubPush('10') }, repoId)!.id);
+  });
+
+  it('degrades a real-shaped PullRequestEvent (trimmed: {url,id,number,head,base}) without fabricating data', () => {
+    // Real Events API payloads carry only {url,id,number,head,base} on
+    // pull_request and a top-level repo object — no title/user/html_url.
+    const raw = {
+      id: '21', type: 'PullRequestEvent', created_at: '2026-01-01T00:00:00Z',
+      actor: { login: 'octocat' },
+      repo: { id: 23096959, name: 'golang/go', url: 'https://api.github.com/repos/golang/go' },
+      payload: {
+        action: 'opened',
+        pull_request: { url: 'https://api.github.com/repos/golang/go/pulls/7', id: 1, number: 7, head: {}, base: {} },
+      },
+    };
+    const mapped = mapGithubEvent({ id: '21', raw }, repoId)!;
+    expect(mapped.event.action).toBe('pr_open');
+    expect(mapped.event.detail).toMatchObject({ action: 'pr_open', number: 7, title: '', author: 'octocat', url: 'https://github.com/golang/go/pull/7' });
+    // The degraded detail must still satisfy the shared Event schema.
+    expect(() => EventSchema.parse({ ...mapped.event, id: mapped.id, seq: 1 })).not.toThrow();
+  });
+
+  it('uses the §3.4 semantic identity: source-independent dedup ids', () => {
+    // The id depends on the semantic identity, not the upstream event id:
+    // the same push seen twice (webhook first, poller later) dedups to one.
+    const pollerClose = mapGithubEvent({ id: '20', raw: { id: '20', type: 'PullRequestEvent', created_at: '2026-01-01T00:00:00Z', payload: { action: 'closed', pull_request: { number: 7, user: { login: 'u' } } } } }, repoId)!;
+    expect(pollerClose.event.action).toBe('pr_close');
+    expect(mapGithubEvent({ id: '10', raw: githubPush('10') }, repoId)!.id).toBe(mapGithubEvent({ id: '999', raw: githubPush('10') }, repoId)!.id);
   });
 
   it('maps GitLab events by target_type + action_name with constructed urls', () => {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ApiClient } from '../api/client';
-import { getEvents, listRepos } from '../api/endpoints';
+import { getEvents } from '../api/endpoints';
 import type { EventQuery, Repository } from '../types';
 
 export interface DashboardStats {
@@ -32,17 +32,23 @@ export function startOfTodayIso(now: Date = new Date()): string {
 
 export interface UseDashboardStatsOptions {
   enabled?: boolean;
-  /** 活跃仓库签名：仓库列表变化（注册/归档）后重新拉取。 */
+  /**
+   * 由 Dashboard 统一拉取的完整仓库列表（含归档，来自唯一的 includeArchived=1 请求）；
+   * null 表示列表请求失败/不可用 → 所有统计卡降级为 '-'。
+   */
+  repos?: Repository[] | null;
+  /** 仓库签名（id+archived）：仓库列表变化（注册/归档）后重新拉取。 */
   repoKey?: string;
 }
 
 /**
- * Dashboard 统计卡片聚合（Phase 6 spec §4.1）：
+ * Dashboard 统计卡片聚合（Phase 6 spec §4.1 / Phase 8W §3.4）：
+ * 不再自行请求 /api/repos，复用 Dashboard 传入的同一份 includeArchived=1 仓库列表；
  * 仅统计活跃（非 archived）仓库；每活跃仓库 5 次请求（总/今日/file/git/cloud，pageSize=1 取 total）；
  * 挂载时快照（不接 SSE），支持手动 reload；单卡任一仓库请求失败 → 该卡为 null（显示 '-'）。
  */
 export function useDashboardStats(client: ApiClient, options: UseDashboardStatsOptions = {}) {
-  const { enabled = true, repoKey = '' } = options;
+  const { enabled = true, repos = null, repoKey = '' } = options;
   const [stats, setStats] = useState<DashboardStats>(EMPTY_STATS);
   const [loading, setLoading] = useState(true);
   const [version, setVersion] = useState(0);
@@ -64,18 +70,12 @@ export function useDashboardStats(client: ApiClient, options: UseDashboardStatsO
     ];
 
     async function run() {
-      let repos: Repository[];
-      try {
-        repos = await listRepos(client, true);
-      } catch {
+      if (repos === null) {
         // 仓库列表失败：所有统计卡降级为 '-'
         if (!cancelled) {
           setStats(EMPTY_STATS);
           setLoading(false);
         }
-        return;
-      }
-      if (cancelled) {
         return;
       }
       const active = repos.filter((repo) => !repo.archived);
@@ -113,7 +113,7 @@ export function useDashboardStats(client: ApiClient, options: UseDashboardStatsO
     return () => {
       cancelled = true;
     };
-  }, [client, enabled, repoKey, version]);
+  }, [client, enabled, repos, repoKey, version]);
 
   return { stats, loading, reload };
 }

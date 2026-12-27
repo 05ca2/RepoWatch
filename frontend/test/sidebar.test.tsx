@@ -78,4 +78,21 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: '概览' })).not.toHaveAttribute('aria-current');
     expect(screen.getByRole('link', { name: '仓库管理' })).not.toHaveAttribute('aria-current');
   });
+
+  it('renders the PNG brand logo in expanded and collapsed states', async () => {
+    const user = userEvent.setup();
+    renderSidebar('/');
+    const brandLink = screen.getByRole('link', { name: 'Repo Watch 首页' });
+    const logo = brandLink.querySelector('img');
+    expect(logo).not.toBeNull();
+    expect(logo).toHaveAttribute('alt', '');
+    expect(logo?.getAttribute('src')).toBeTruthy();
+    expect(brandLink.querySelector('svg')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: '折叠侧边栏' }));
+    const collapsedLogo = screen
+      .getByRole('link', { name: 'Repo Watch 首页' })
+      .querySelector('img');
+    expect(collapsedLogo).not.toBeNull();
+  });
 });

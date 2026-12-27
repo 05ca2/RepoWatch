@@ -219,7 +219,7 @@ export function Manual() {
         <ul className={styles.list}>
           <li>
             云端 token 仅存于 <code>config.json</code>（<strong>600</strong>，原子写入），绝不进入任何响应、日志、错误
-            message 或事件 detail。
+            message 或事件 detail。页面上的 PAT 输入框为密码框，保存后不回显。
           </li>
           <li>
             服务仅绑定 <code>127.0.0.1</code>；Host 白名单 + 修改类请求强制同源 Origin，防 DNS
@@ -288,6 +288,50 @@ export function Manual() {
             <code>config.json</code>（<strong>600</strong>）。
           </li>
         </ol>
+
+        <h3>本地路径怎么填</h3>
+        <ol className={styles.list}>
+          <li>
+            打开左侧「仓库管理」页，找到「本地仓库」区。
+          </li>
+          <li>
+            在「本地路径」输入框填写要监控的本地仓库<strong>绝对路径</strong>（例如{' '}
+            <code>/Users/you/projects/my-repo</code>），然后点「注册本地仓库」。
+          </li>
+          <li>
+            也可以填写一个父目录，点「扫描父目录」批量发现其下所有 git 仓库并注册。
+          </li>
+          <li>路径必须是已存在的目录，建议是 git 仓库（可同时监控文件变更与 git 历史）。</li>
+        </ol>
+
+        <h3>PAT 怎么填</h3>
+        <ol className={styles.list}>
+          <li>
+            在「仓库管理」页的「云端仓库」区，选择平台 <strong>GitHub</strong> 或{' '}
+            <strong>GitLab</strong>。
+          </li>
+          <li>
+            获取访问令牌（PAT）：
+            <ul className={styles.list}>
+              <li>
+                GitHub：Settings → Developer settings → Personal access tokens (classic) →
+                生成新令牌并勾选 <code>repo</code> 权限。
+              </li>
+              <li>
+                GitLab：Settings → Access Tokens → 新建令牌并勾选 <code>read_api</code> 权限。
+              </li>
+            </ul>
+          </li>
+          <li>
+            把 PAT 粘贴到「访问令牌（PAT）」输入框（密码框，不会明文显示），点「保存凭据」。
+          </li>
+          <li>
+            保存后点「列出云端仓库」，勾选要监控的云端仓库，再点「添加选中仓库」。
+          </li>
+        </ol>
+        <p>
+          PAT 仅存本机 <code>config.json</code>（<strong>600</strong>），永不上传，也不会在页面或日志中回显。
+        </p>
         <p className={styles.source}>来源：README §3 / §6 + 应用 UI</p>
       </section>
     </section>

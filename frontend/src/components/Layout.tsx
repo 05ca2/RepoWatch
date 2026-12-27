@@ -9,7 +9,6 @@ export function Layout() {
       <Sidebar />
       <div className={styles.content}>
         <header className={styles.topbar}>
-          <span className={styles.topbarBrand}>Repo Watch</span>
           <div className={styles.topbarActions}>
             <SettingsPanel />
           </div>

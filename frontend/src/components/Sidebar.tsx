@@ -1,12 +1,12 @@
 import { Link, NavLink } from 'react-router-dom';
 import {
-  Activity,
   BookOpen,
   FolderGit2,
   LayoutDashboard,
   PanelLeftClose,
   PanelLeftOpen,
 } from 'lucide-react';
+import brandLogo from '../assets/brand.png';
 import { useSettings } from '../settings/SettingsContext';
 import styles from '../styles/sidebar.module.css';
 
@@ -23,7 +23,7 @@ export function Sidebar() {
       aria-label="侧边栏"
     >
       <Link to="/" className={styles.brand} aria-label="Repo Watch 首页">
-        <Activity aria-hidden="true" size={20} />
+        <img src={brandLogo} alt="" className={styles.brandLogo} width={20} height={20} />
         {collapsed ? null : <span className={styles.brandText}>Repo Watch</span>}
       </Link>
 

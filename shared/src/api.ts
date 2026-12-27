@@ -31,6 +31,16 @@ export const CloudCredentialMetaSchema = z.object({ id: z.string().uuid(), platf
 export type CloudCredentialMeta = z.infer<typeof CloudCredentialMetaSchema>;
 export const ApiErrorBodySchema = z.object({ error: z.object({ code: z.string(), message: z.string(), details: z.record(z.unknown()).optional() }) });
 export type ApiErrorBody = z.infer<typeof ApiErrorBodySchema>;
+// Phase 7 §3.6 — webhook secret management contract (fixed shapes).
+export const WebhookConfigSchema = z.object({
+  secretConfigured: z.boolean(),
+  githubUrl: z.string().url(),
+  gitlabUrl: z.string().url(),
+  tunnelHint: z.string(),
+});
+export type WebhookConfig = z.infer<typeof WebhookConfigSchema>;
+export const WebhookSecretRotateResponseSchema = z.object({ secret: z.string().min(1) });
+export type WebhookSecretRotateResponse = z.infer<typeof WebhookSecretRotateResponseSchema>;
 export const EventQuerySchema = z.object({
   category: EventCategorySchema.optional(), action: z.string().optional(),
   from: z.string().datetime().optional(), to: z.string().datetime().optional(), q: z.string().optional(),

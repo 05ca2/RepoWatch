@@ -212,5 +212,21 @@ describe('theme', () => {
         expect(contrastRatio(theme['--text-muted'], theme['--bg'])).toBeGreaterThanOrEqual(4.5);
       }
     });
+
+    it('defines highlight tokens as 6-digit hex literals and meets 4.5:1 on --bg-elevated in dark and light', () => {
+      const hlTokens = ['--hl-keyword', '--hl-string', '--hl-number', '--hl-comment', '--hl-title'];
+      const dark = extractTokens(':root');
+      const light = extractTokens("[data-theme='light']");
+      for (const theme of [dark, light]) {
+        expect(theme['--bg-elevated']).toBeTruthy();
+        for (const token of hlTokens) {
+          const value = theme[token];
+          expect(value, `${token} should be defined`).toBeTruthy();
+          // 禁 var() 链 / hsl() / 8 位 hex：仅接受 #rrggbb 字面量
+          expect(value).toMatch(/^#[0-9a-fA-F]{6}$/);
+          expect(contrastRatio(value, theme['--bg-elevated'])).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    });
   });
 });

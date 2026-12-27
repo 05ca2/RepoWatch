@@ -83,4 +83,27 @@ describe('Manual page', () => {
     expect(quickstart!.textContent).toContain('http://127.0.0.1:6500');
     expect(quickstart!.textContent).toContain('仓库管理');
   });
+
+  it('explains how to fill local path and PAT step by step', () => {
+    render(<Manual />);
+    const quickstart = document.getElementById('manual-quickstart');
+    expect(quickstart).not.toBeNull();
+    const text = quickstart!.textContent ?? '';
+    // 本地路径
+    expect(text).toContain('本地路径怎么填');
+    expect(text).toContain('绝对路径');
+    expect(text).toContain('/Users/you/projects/my-repo');
+    expect(text).toContain('注册本地仓库');
+    expect(text).toContain('扫描父目录');
+    // PAT
+    expect(text).toContain('PAT 怎么填');
+    expect(text).toContain('Personal access tokens (classic)');
+    expect(text).toContain('repo');
+    expect(text).toContain('Access Tokens');
+    expect(text).toContain('read_api');
+    expect(text).toContain('密码框');
+    expect(text).toContain('保存凭据');
+    expect(text).toContain('列出云端仓库');
+    expect(text).toContain('添加选中仓库');
+  });
 });

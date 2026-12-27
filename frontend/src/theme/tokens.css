@@ -33,6 +33,11 @@
   --tone-git-bg: #2c1f42;
   --tone-cloud: #22d3ee;
   --tone-cloud-bg: #10303a;
+  --hl-keyword: #c084fc;
+  --hl-string: #4ade80;
+  --hl-number: #fbbf24;
+  --hl-comment: #94a3b8;
+  --hl-title: #60a5fa;
   --radius: 10px;
   --radius-sm: 6px;
   --space-1: 4px;
@@ -73,6 +78,11 @@
   --tone-git-bg: #ede9fe;
   --tone-cloud: #0891b2;
   --tone-cloud-bg: #cffafe;
+  --hl-keyword: #7c3aed;
+  --hl-string: #15803d;
+  --hl-number: #b45309;
+  --hl-comment: #475569;
+  --hl-title: #1d4ed8;
   --shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
 }
 

@@ -51,25 +51,43 @@ export interface DashboardProps {
 }
 
 export function Dashboard({ client = apiClient }: DashboardProps) {
-  const { repos, loading: reposLoading, error: reposError } = useRepos({ client });
+  // Phase 8W §3.4：唯一一次 /api/repos?includeArchived=1 请求，活跃集合由同一份数据过滤得到
+  const { repos: allRepos, loading: reposLoading, error: reposError } = useRepos({
+    client,
+    includeArchived: true,
+  });
+  const activeRepos = useMemo(
+    () => allRepos.filter((repo) => !repo.archived),
+    [allRepos],
+  );
   const { status, loading: statusLoading, error: statusError } = useStatus(client);
   const summaries = useMemo(
-    () => mergeRepoSummaries(repos, status ?? EMPTY_STATUS),
-    [repos, status],
+    () => mergeRepoSummaries(activeRepos, status ?? EMPTY_STATUS),
+    [activeRepos, status],
   );
-  // Phase 0 无全局事件端点：每仓库取 5 条按 timestamp 合并（见 useGlobalTimeline 注释）
-  const { events, loading: timelineLoading, error: timelineError } = useGlobalTimeline(client, repos);
+  // Phase 0 无全局事件端点：每活跃仓库取 5 条按 timestamp 合并（见 useGlobalTimeline 注释）
+  const { events, loading: timelineLoading, error: timelineError } = useGlobalTimeline(
+    client,
+    activeRepos,
+  );
   const repoNames = useMemo(
     () => Object.fromEntries(summaries.map((repo) => [repo.id, repo.name])),
     [summaries],
   );
-  const repoKey = useMemo(() => repos.map((repo) => repo.id).join(','), [repos]);
+  const repoKey = useMemo(
+    () => allRepos.map((repo) => `${repo.id}:${repo.archived ? 1 : 0}`).join(','),
+    [allRepos],
+  );
   // 统计卡为挂载时快照（Dashboard 不接 SSE），仓库列表变化或手动刷新时重拉
   const {
     stats,
     loading: statsLoading,
     reload: reloadStats,
-  } = useDashboardStats(client, { enabled: !reposLoading, repoKey });
+  } = useDashboardStats(client, {
+    enabled: !reposLoading,
+    repos: reposError ? null : allRepos,
+    repoKey,
+  });
 
   const loading = reposLoading || statusLoading;
   const error = reposError || statusError;

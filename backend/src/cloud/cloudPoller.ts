@@ -2,6 +2,7 @@ import { deterministicEventId } from '../git/eventId';
 import { listGithubEvents, type UpstreamEvent } from './github';
 import { listGitlabEvents } from './gitlab';
 import { CloudHttpError, readRateLimit, type FetchLike } from './cloudClient';
+import { cloudDedupIdentity } from './mapping';
 import type { EventStore } from '../store/eventStore';
 import type { EventDetail, NewEvent } from '@repo-watch/shared';
 import type { AppDatabase } from '../store/db';
@@ -33,13 +34,19 @@ export function mapGithubEvent(event: UpstreamEvent, repoId: string): MappedClou
   let detail: Record<string, unknown> | null = null;
   if (type === 'PushEvent') {
     action = 'cloud_push';
-    const commits = Array.isArray(payload.commits) ? payload.commits.length : 0;
-    detail = { action, ref: text(payload.ref), beforeHash: text(payload.before, ZERO_HASH), afterHash: text(payload.after), commitCount: payload.size === undefined ? commits : numberOf(payload.size), pusher: text(actor.login) };
+    // Events API exposes neither size nor the commit list reliably (§3.3):
+    // commitCount stays 0 (unknown, never fabricated); payload.head is the
+    // real afterHash field here — payload.after does not exist on this shape.
+    detail = { action, ref: text(payload.ref), beforeHash: text(payload.before, ZERO_HASH), afterHash: text(payload.head), commitCount: 0, pusher: text(actor.login) };
   } else if (type === 'PullRequestEvent' && (payload.action === 'opened' || payload.action === 'closed')) {
     const pull = (payload.pull_request ?? {}) as Record<string, unknown>;
-    const user = (pull.user ?? {}) as Record<string, unknown>;
-    action = payload.action === 'opened' ? 'pr_open' : pull.merged === true ? 'pr_merge' : 'pr_close';
-    detail = { action, number: numberOf(pull.number), title: text(pull.title), author: text(user.login), url: text(pull.html_url) };
+    action = payload.action === 'opened' ? 'pr_open' : 'pr_close';
+    // Polling knows nothing about merged → closed is always pr_close (§3.3);
+    // the dedup identity below collapses with the webhook's pr_merge anyway.
+    // Real Events API payloads carry no title/user/html_url on pull_request:
+    // degrade per §3.3 (title='', author=actor.login, constructed url).
+    const number = numberOf(pull.number);
+    detail = { action, number, title: text(pull.title), author: text(actor.login), url: text(pull.html_url) || `https://github.com/${eventRepoName(event)}/pull/${number}` };
   } else if (type === 'IssuesEvent' && (payload.action === 'opened' || payload.action === 'closed')) {
     const issue = (payload.issue ?? {}) as Record<string, unknown>;
     const user = (issue.user ?? {}) as Record<string, unknown>;
@@ -47,7 +54,31 @@ export function mapGithubEvent(event: UpstreamEvent, repoId: string): MappedClou
     detail = { action, number: numberOf(issue.number), title: text(issue.title), author: text(user.login), url: text(issue.html_url) };
   }
   if (!action || !detail) return null;
-  return { id: deterministicEventId('cloud', `github:${repoId}:${event.id}:${action}`), event: { ...base, action, detail: detail as EventDetail } };
+  return { id: dedupId(event, repoId, action), event: { ...base, action, detail: detail as EventDetail } };
+}
+
+/** Events API events carry a top-level repo object; its `name` is "owner/repo". */
+function eventRepoName(event: UpstreamEvent): string {
+  const repo = event.raw.repo;
+  if (typeof repo === 'object' && repo !== null && !Array.isArray(repo)) {
+    return text((repo as Record<string, unknown>).name);
+  }
+  return text(repo);
+}
+
+/** §3.4 semantic identity: source-independent so poller and webhook dedup. */
+function dedupId(event: UpstreamEvent, repoId: string, action: CloudAction): string {
+  const payload = (event.raw.payload ?? {}) as Record<string, unknown>;
+  const pull = (payload.pull_request ?? {}) as Record<string, unknown>;
+  const issue = (payload.issue ?? {}) as Record<string, unknown>;
+  const identity = action === 'cloud_push'
+    ? cloudDedupIdentity({ kind: 'push', ref: text(payload.ref), afterHash: text(payload.head) })
+    : action === 'pr_open'
+      ? cloudDedupIdentity({ kind: 'pr', number: numberOf(pull.number), action: 'opened' })
+      : action === 'pr_close' || action === 'pr_merge'
+        ? cloudDedupIdentity({ kind: 'pr', number: numberOf(pull.number), action: 'closed' })
+        : cloudDedupIdentity({ kind: 'issue', number: numberOf(issue.number), action: action === 'issue_open' ? 'opened' : 'closed' });
+  return deterministicEventId('cloud', `github:${repoId}:${identity}`);
 }
 
 export function mapGitlabEvent(event: UpstreamEvent, repoId: string, remoteUrl: string): MappedCloudEvent | null {
@@ -58,21 +89,29 @@ export function mapGitlabEvent(event: UpstreamEvent, repoId: string, remoteUrl: 
   const actionName = text(raw.action_name);
   let action: CloudAction | null = null;
   let detail: Record<string, unknown> | null = null;
+  let identity: string | null = null;
   if (actionName === 'pushed' && targetType === null) {
     const push = (raw.push_data ?? {}) as Record<string, unknown>;
     action = 'cloud_push';
-    detail = { action, ref: push.ref === null || push.ref === undefined ? '' : String(push.ref), beforeHash: push.commit_from === null || push.commit_from === undefined ? '' : String(push.commit_from), afterHash: push.commit_to === null || push.commit_to === undefined ? '' : String(push.commit_to), commitCount: push.commit_count === null || push.commit_count === undefined ? 0 : numberOf(push.commit_count), pusher: text(raw.author_username) };
+    const ref = push.ref === null || push.ref === undefined ? '' : String(push.ref);
+    const afterHash = push.commit_to === null || push.commit_to === undefined ? '' : String(push.commit_to);
+    detail = { action, ref, beforeHash: push.commit_from === null || push.commit_from === undefined ? '' : String(push.commit_from), afterHash, commitCount: push.commit_count === null || push.commit_count === undefined ? 0 : numberOf(push.commit_count), pusher: text(raw.author_username) };
+    identity = cloudDedupIdentity({ kind: 'push', ref, afterHash });
   } else if (targetType === 'MergeRequest' && ['opened', 'closed', 'merged'].includes(actionName)) {
     const iid = numberOf(raw.target_iid);
     action = actionName === 'opened' ? 'pr_open' : actionName === 'merged' ? 'pr_merge' : 'pr_close';
     detail = { action, number: iid, title: text(raw.target_title), author: text(raw.author_username), url: `${remoteUrl}/-/merge_requests/${iid}` };
+    // §3.4: merged and closed share one identity so the webhook's pr_merge
+    // and the poller's pr_close/pr_merge collapse onto a single event.
+    identity = cloudDedupIdentity({ kind: 'pr', number: iid, action: actionName === 'opened' ? 'opened' : 'closed' });
   } else if (targetType === 'Issue' && ['opened', 'closed'].includes(actionName)) {
     const iid = numberOf(raw.target_iid);
     action = actionName === 'opened' ? 'issue_open' : 'issue_close';
     detail = { action, number: iid, title: text(raw.target_title), author: text(raw.author_username), url: `${remoteUrl}/-/issues/${iid}` };
+    identity = cloudDedupIdentity({ kind: 'issue', number: iid, action: actionName as 'opened' | 'closed' });
   }
-  if (!action || !detail) return null;
-  return { id: deterministicEventId('cloud', `gitlab:${repoId}:${event.id}:${action}`), event: { ...base, action, detail: detail as EventDetail } };
+  if (!action || !detail || !identity) return null;
+  return { id: deterministicEventId('cloud', `gitlab:${repoId}:${identity}`), event: { ...base, action, detail: detail as EventDetail } };
 }
 
 export class CloudPoller {

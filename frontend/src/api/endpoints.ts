@@ -11,6 +11,7 @@ import type {
   ScanResult,
   StatusResponse,
 } from '../types';
+import type { WebhookConfig, WebhookSecretRotateResponse } from '@repo-watch/shared';
 import type { ApiClient } from './client';
 import { ApiClientError, errorMessage, toApiClientError } from './errors';
 
@@ -183,4 +184,12 @@ export function listCredentials(client: ApiClient): Promise<CloudCredentialMeta[
 
 export function deleteCredential(client: ApiClient, id: string): Promise<void> {
   return client.request<void>(`/api/credentials/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function getWebhookConfig(client: ApiClient): Promise<WebhookConfig> {
+  return client.request<WebhookConfig>('/api/webhook/config');
+}
+
+export function rotateWebhookSecret(client: ApiClient): Promise<WebhookSecretRotateResponse> {
+  return client.postJson<WebhookSecretRotateResponse>('/api/webhook/secret/rotate', {});
 }

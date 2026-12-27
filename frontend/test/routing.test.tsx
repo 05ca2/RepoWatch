@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AppRoutes } from '../src/App';
+import layoutCss from '../src/styles/layout.module.css?raw';
 import { FakeEventSource } from './fakeEventSource';
 import { createFakeTransport } from './fakeTransport';
 import { REPO_ID_1, REPO_ID_2, REPO_ID_3, REPO_ID_4 } from './fixtures';
@@ -55,8 +56,27 @@ describe('routing', () => {
     const items = within(list).getAllByRole('listitem');
     expect(items[0]).toHaveTextContent('#19');
     expect(items[1]).toHaveTextContent('#18');
-    expect(fetchSpy).toHaveBeenCalledWith('/api/repos', undefined);
+    expect(fetchSpy).toHaveBeenCalledWith('/api/repos?includeArchived=1', undefined);
     expect(fetchSpy).toHaveBeenCalledWith('/api/status', undefined);
+  });
+
+  it('removes duplicate topbar brand, keeps sidebar brand, and right-aligns topbar actions', async () => {
+    installFetchStub();
+    renderAt('/');
+    await screen.findByTestId(`repo-card-${REPO_ID_1}`);
+
+    // 顶栏不再出现 "Repo Watch" 文本，设置入口（齿轮）仍在
+    const header = document.querySelector('header');
+    expect(header).not.toBeNull();
+    expect(within(header as HTMLElement).queryByText('Repo Watch')).not.toBeInTheDocument();
+    expect(within(header as HTMLElement).getByRole('button', { name: '打开设置' })).toBeInTheDocument();
+    // 品牌只保留在侧边栏
+    expect(screen.getByRole('link', { name: 'Repo Watch 首页' })).toBeInTheDocument();
+
+    // 齿轮靠右：.topbarActions 带 margin-left: auto
+    const actionsBlock = /\.topbarActions\s*\{([^}]*)\}/.exec(layoutCss)?.[1] ?? '';
+    expect(actionsBlock).toMatch(/margin-left:\s*auto/);
+    expect(layoutCss).not.toContain('.topbarBrand');
   });
 
   it('renders RepoDetail route with native EventSource', async () => {

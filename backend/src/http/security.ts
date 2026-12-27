@@ -18,6 +18,13 @@ export function errorCode(error: unknown): ApiError {
   if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return new ApiError(404, 'PATH_NOT_FOUND', 'Path not found');
   if ((error as { name?: string })?.name === 'ZodError') return new ApiError(400, 'VALIDATION_FAILED', 'Request validation failed');
   if ((error as { code?: string })?.code === 'FST_ERR_CTP_INVALID_JSON_BODY' || (error as { code?: string })?.code === 'FST_ERR_CTP_EMPTY_JSON_BODY') return new ApiError(400, 'VALIDATION_FAILED', 'Invalid JSON body');
+  // Phase 7 §3.2c: the webhook scope's 1MB bodyLimit must surface as 413,
+  // not as a 500 (Fastify sets statusCode but no table entry exists).
+  if ((error as { code?: string })?.code === 'FST_ERR_CTP_BODY_TOO_LARGE') return new ApiError(413, 'WEBHOOK_BODY_TOO_LARGE', 'Request body is too large', { limitBytes: 1024 * 1024 });
+  const statusCode = (error as { statusCode?: number })?.statusCode;
+  if (typeof statusCode === 'number' && statusCode >= 400 && statusCode < 500) {
+    return new ApiError(statusCode, 'VALIDATION_FAILED', 'Request rejected');
+  }
   return new ApiError(500, 'INTERNAL_ERROR', 'Internal server error');
 }
 
@@ -38,7 +45,12 @@ export function cloudApiError(error: CloudHttpError): ApiError {
   return new ApiError(500, 'INTERNAL_ERROR', 'Cloud provider returned an unexpected response');
 }
 
+/** Phase 7 §3.1: exactly these two webhook routes bypass the Host/Origin
+ * guard; their trust anchor is the HMAC signature, not the browser origin. */
+const WEBHOOK_EXEMPT_PATHS = new Set(['/api/webhooks/github', '/api/webhooks/gitlab']);
+
 export async function hostOriginGuard(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  if (request.method === 'POST' && WEBHOOK_EXEMPT_PATHS.has(request.url.split('?')[0])) return;
   if (request.headers.host !== '127.0.0.1:6500' && request.headers.host !== 'localhost:6500') {
     return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Host is not allowed' } });
   }

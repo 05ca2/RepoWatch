@@ -7,6 +7,7 @@ import type {
   FileEntry,
   Repository,
   StatusResponse,
+  WebhookConfig,
 } from '../src/types';
 import {
   FIXTURE_EVENTS,
@@ -35,6 +36,7 @@ export interface FakeTransportOptions {
   files?: FileEntry[];
   cloudRepos?: CloudRepo[];
   cloudReposError?: CloudReposErrorOption;
+  webhookConfig?: Partial<WebhookConfig>;
 }
 
 export interface FakeTransport extends Transport {
@@ -116,6 +118,16 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
   const calls: TransportCall[] = [];
   let repoCounter = 0;
   let credentialCounter = 0;
+  let webhookSecretCounter = 0;
+  const webhookConfig: WebhookConfig = {
+    secretConfigured: options.webhookConfig?.secretConfigured ?? false,
+    githubUrl:
+      options.webhookConfig?.githubUrl ?? 'http://127.0.0.1:6500/api/webhooks/github',
+    gitlabUrl:
+      options.webhookConfig?.gitlabUrl ?? 'http://127.0.0.1:6500/api/webhooks/gitlab',
+    tunnelHint:
+      options.webhookConfig?.tunnelHint ?? '需公网可达，隧道只暴露 /api/webhooks/* 两个路径',
+  };
 
   const nextRepoId = () =>
     `90000000-0000-4000-8000-${String(++repoCounter).padStart(12, '0')}`;
@@ -436,6 +448,18 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
         return errorResponse(status, code, message ?? code, details);
       }
       return jsonResponse(200, options.cloudRepos ?? []);
+    }
+
+    if (segments[0] === 'api' && segments[1] === 'webhook') {
+      if (segments.length === 3 && segments[2] === 'config' && httpMethod === 'GET') {
+        // 契约：不回显密钥
+        return jsonResponse(200, { ...webhookConfig });
+      }
+      if (segments.length === 4 && segments[2] === 'secret' && segments[3] === 'rotate' && httpMethod === 'POST') {
+        webhookSecretCounter += 1;
+        webhookConfig.secretConfigured = true;
+        return jsonResponse(200, { secret: `whsec_mock_secret_${webhookSecretCounter}` });
+      }
     }
 
     if (segments[0] === 'api' && segments[1] === 'credentials') {

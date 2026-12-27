@@ -40,14 +40,34 @@
 .code {
   margin: 0;
   padding: 12px;
-  background: #0f172a;
-  color: #e2e8f0;
+  background: var(--bg-elevated);
+  color: var(--text);
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: auto;
   max-height: 360px;
   font-size: 12px;
   line-height: 1.5;
+}
+
+.code :global(.hljs-keyword) {
+  color: var(--hl-keyword);
+}
+
+.code :global(.hljs-string) {
+  color: var(--hl-string);
+}
+
+.code :global(.hljs-number) {
+  color: var(--hl-number);
+}
+
+.code :global(.hljs-comment) {
+  color: var(--hl-comment);
+}
+
+.code :global(.hljs-title) {
+  color: var(--hl-title);
 }
 
 .media {

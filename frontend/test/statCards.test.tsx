@@ -74,6 +74,17 @@ describe('Dashboard stat cards', () => {
       ),
     ).toBe(true);
 
+    // Phase 8W §3.4：仓库列表请求去重为唯一一次 includeArchived=1
+    const listCalls = transport.calls.filter(
+      (call) => call.path.startsWith('/api/repos') && !call.path.includes('/events'),
+    );
+    expect(listCalls).toHaveLength(1);
+    expect(listCalls[0].path).toContain('includeArchived=1');
+
+    // 归档仓库卡片/时间线不展示
+    expect(screen.queryByTestId(`repo-card-${REPO_ID_4}`)).not.toBeInTheDocument();
+    expect(screen.queryByText('legacy-tool')).not.toBeInTheDocument();
+
     // Dashboard 不接 SSE
     expect(FakeEventSource.instances).toHaveLength(0);
   });
@@ -135,9 +146,11 @@ describe('Dashboard stat cards', () => {
     renderDashboard(transport);
     await waitFor(() => expect(screen.getByTestId('stat-total')).toHaveTextContent('19'));
     expect(fetchSpy).not.toHaveBeenCalled();
-    expect(
-      transport.calls.some((call) => call.path === '/api/repos?includeArchived=1'),
-    ).toBe(true);
+    const listCalls = transport.calls.filter(
+      (call) => call.path.startsWith('/api/repos') && !call.path.includes('/events'),
+    );
+    expect(listCalls).toHaveLength(1);
+    expect(listCalls[0].path).toBe('/api/repos?includeArchived=1');
   });
 
   it('shows "-" for all stat cards when the archived repo list request fails', async () => {
@@ -158,7 +171,8 @@ describe('Dashboard stat cards', () => {
     await waitFor(() => expect(screen.getByTestId('stat-total')).toHaveTextContent('-'));
     expect(screen.getByTestId('stat-today')).toHaveTextContent('-');
     expect(screen.getByTestId('stat-repos')).toHaveTextContent('-');
-    // 页面其余部分不受影响
-    expect(await screen.findByTestId(`repo-card-${REPO_ID_1}`)).toBeInTheDocument();
+    // 列表请求失败时页面展示错误提示，不渲染仓库卡片（Phase 8W 合并为单一请求后无备用列表）
+    expect(await screen.findByRole('alert')).toHaveTextContent('加载失败');
+    expect(screen.queryByTestId(`repo-card-${REPO_ID_1}`)).not.toBeInTheDocument();
   });
 });

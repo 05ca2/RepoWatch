@@ -11,6 +11,7 @@ import type { ContentPreviewResult } from '../api/endpoints';
 import { errorMessage } from '../api/errors';
 import { COMMIT_SHA_REGEX } from '../constants';
 import { useFilePreview } from '../hooks/useFiles';
+import { highlightCode, languageForFileName } from '../lib/highlight';
 import type { FileEntry } from '../types';
 import { formatBytes } from '../utils/format';
 import styles from '../styles/filePreview.module.css';
@@ -34,12 +35,14 @@ function PreviewBody({
   testIdPrefix: string;
 }) {
   switch (preview.kind) {
-    case 'text':
+    case 'text': {
+      const language = languageForFileName(entry.name);
       return (
         <pre className={styles.code} data-testid={`${testIdPrefix}-text`}>
-          {preview.content}
+          {language ? highlightCode(preview.content, language) : preview.content}
         </pre>
       );
+    }
     case 'image':
       return (
         <img

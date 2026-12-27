@@ -3,17 +3,19 @@ import type { ApiClient } from '../api/client';
 import {
   deleteCredential,
   deleteRepo,
+  getWebhookConfig,
   listCloudRepos,
   listCredentials,
   registerCloudRepo,
   registerLocalRepo,
+  rotateWebhookSecret,
   saveCredential,
   scanRepos,
 } from '../api/endpoints';
 import { errorMessage } from '../api/errors';
 import { apiClient } from '../api/instance';
 import { useRepos } from '../hooks/useRepos';
-import type { CloudCredentialMeta, CloudRepo, ScanResult } from '../types';
+import type { CloudCredentialMeta, CloudRepo, ScanResult, WebhookConfig } from '../types';
 import styles from '../styles/reposManage.module.css';
 
 export interface ReposManageProps {
@@ -43,6 +45,13 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [cloudBusy, setCloudBusy] = useState(false);
   const [cloudVersion, setCloudVersion] = useState(0);
+
+  const [webhookConfig, setWebhookConfig] = useState<WebhookConfig | null>(null);
+  const [webhookError, setWebhookError] = useState<string | null>(null);
+  const [webhookBusy, setWebhookBusy] = useState(false);
+  // 一次性明文密钥仅存组件内存，不落 localStorage、不打日志。
+  const [webhookSecret, setWebhookSecret] = useState<string | null>(null);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
 
   const refreshCredentials = useCallback(async () => {
     try {
@@ -208,6 +217,46 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
       reloadRepos();
     } catch (err: unknown) {
       setActionError(errorMessage(err));
+    }
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    getWebhookConfig(client)
+      .then((config) => {
+        if (cancelled) return;
+        setWebhookConfig(config);
+        setWebhookError(null);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setWebhookError(errorMessage(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client]);
+
+  async function handleCopy(field: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedField(field);
+    } catch {
+      setWebhookError('复制失败，请手动复制');
+    }
+  }
+
+  async function handleRotateWebhookSecret() {
+    setWebhookBusy(true);
+    try {
+      const result = await rotateWebhookSecret(client);
+      setWebhookSecret(result.secret);
+      setCopiedField(null);
+      setWebhookError(null);
+      setWebhookConfig((prev) => (prev ? { ...prev, secretConfigured: true } : prev));
+    } catch (err: unknown) {
+      setWebhookError(errorMessage(err));
+    } finally {
+      setWebhookBusy(false);
     }
   }
 
@@ -391,6 +440,94 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
             ))}
           </ul>
         )}
+      </section>
+
+      <section className={styles.section} aria-label="Webhook">
+        <h2 className={styles.sectionTitle}>Webhook</h2>
+        {webhookError ? (
+          <div className={styles.error} role="alert" data-testid="webhook-error">
+            {webhookError}
+          </div>
+        ) : null}
+        {webhookConfig ? (
+          <>
+            <div className={styles.webhookRow}>
+              <span className={styles.webhookLabel}>GitHub URL</span>
+              <code className={styles.url} data-testid="webhook-github-url">
+                {webhookConfig.githubUrl}
+              </code>
+              <button
+                type="button"
+                aria-label="复制 GitHub URL"
+                onClick={() => void handleCopy('github', webhookConfig.githubUrl)}
+              >
+                {copiedField === 'github' ? '已复制' : '复制'}
+              </button>
+            </div>
+            <div className={styles.webhookRow}>
+              <span className={styles.webhookLabel}>GitLab URL</span>
+              <code className={styles.url} data-testid="webhook-gitlab-url">
+                {webhookConfig.gitlabUrl}
+              </code>
+              <button
+                type="button"
+                aria-label="复制 GitLab URL"
+                onClick={() => void handleCopy('gitlab', webhookConfig.gitlabUrl)}
+              >
+                {copiedField === 'gitlab' ? '已复制' : '复制'}
+              </button>
+            </div>
+            <p className={styles.hint} data-testid="webhook-tunnel-hint">
+              {webhookConfig.tunnelHint}
+            </p>
+
+            <h3 className={styles.subTitle}>密钥</h3>
+            {webhookConfig.secretConfigured ? (
+              <>
+                <div className={styles.form}>
+                  <button
+                    type="button"
+                    disabled={webhookBusy}
+                    onClick={() => void handleRotateWebhookSecret()}
+                  >
+                    {webhookBusy ? '轮换中…' : '轮换密钥'}
+                  </button>
+                  <span className={styles.hint} data-testid="webhook-rotate-hint">
+                    轮换后旧密钥立即失效，需到 GitHub/GitLab 重填
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div className={styles.form}>
+                <button
+                  type="button"
+                  disabled={webhookBusy}
+                  onClick={() => void handleRotateWebhookSecret()}
+                >
+                  {webhookBusy ? '生成中…' : '生成密钥'}
+                </button>
+                <span className={styles.hint}>尚未配置密钥</span>
+              </div>
+            )}
+            {webhookSecret ? (
+              <div className={styles.secretBox} data-testid="webhook-secret">
+                <code>{webhookSecret}</code>
+                <button
+                  type="button"
+                  aria-label="复制密钥"
+                  onClick={() => void handleCopy('secret', webhookSecret)}
+                >
+                  {copiedField === 'secret' ? '已复制' : '复制'}
+                </button>
+                <p className={styles.hint} data-testid="webhook-secret-once-hint">
+                  密钥仅显示这一次，请立即保存；不落本地存储、不写日志。
+                </p>
+              </div>
+            ) : null}
+          </>
+        ) : !webhookError ? (
+          <p className={styles.hint}>加载中…</p>
+        ) : null}
       </section>
 
       <section className={styles.section} aria-label="已注册仓库">

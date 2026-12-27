@@ -9,7 +9,8 @@ import type { FetchLike } from '../src/cloud/cloudClient';
 let home: string;
 const json = (body: unknown, headers: Record<string, string> = {}, status = 200) =>
   status === 304 ? new Response(null, { status, headers }) : new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
-const push = (id: string) => ({ id, type: 'PushEvent', created_at: '2026-01-01T00:00:00Z', actor: { login: 'octo' }, payload: { ref: 'refs/heads/main', before: 'a'.repeat(40), after: 'b'.repeat(40), size: 1 } });
+// head varies per id: identical pushes share a dedup identity by design (§3.4).
+const push = (id: string) => ({ id, type: 'PushEvent', created_at: '2026-01-01T00:00:00Z', actor: { login: 'octo' }, payload: { ref: 'refs/heads/main', before: 'a'.repeat(40), head: (40 - Number(id)).toString(16).padStart(2, '0').repeat(20) } });
 function fakeTransport(payload: () => unknown, calls: string[] = []): FetchLike {
   return { fetch: (async (url: string | URL | Request) => { calls.push(String(url)); return json(payload()); }) as typeof fetch, now: () => Date.parse('2026-01-01T00:00:00.000Z') };
 }
