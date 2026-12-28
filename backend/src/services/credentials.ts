@@ -1,17 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { readJson, writeJsonAtomic } from '../config';
+import { credentialAccount, TokenStore } from '../secrets/tokenStore';
 
+// Phase 9 §3.2: credentials rows no longer carry the token; it lives in the
+// TokenStore (keychain when available, 0600 file fallback).
 const CredentialSchema = z.object({
-  id: z.string().uuid(), platform: z.enum(['github', 'gitlab']), token: z.string().min(1),
+  id: z.string().uuid(), platform: z.enum(['github', 'gitlab']),
   scopes: z.array(z.string()).default([]), createdAt: z.string().datetime(),
 });
 export type CloudCredential = z.infer<typeof CredentialSchema>;
-export type CloudCredentialMeta = Omit<CloudCredential, 'token'>;
-export interface StoredConfig { repositories?: unknown[]; credentials?: CloudCredential[]; }
+export type CloudCredentialMeta = CloudCredential;
+export interface StoredConfig { repositories?: unknown[]; credentials?: unknown[]; }
 
 export class CredentialStore {
-  constructor(private readonly configFile: string) {}
+  constructor(private readonly configFile: string, private tokens: TokenStore) {}
+  /** Called after the daemon start path selects / migrates the token store. */
+  setTokenStore(tokens: TokenStore): void { this.tokens = tokens; }
   private read(): CloudCredential[] {
     const config = readJson<StoredConfig>(this.configFile, {});
     return (config.credentials ?? []).map(value => CredentialSchema.parse(value));
@@ -20,24 +25,35 @@ export class CredentialStore {
     const config = readJson<StoredConfig>(this.configFile, {});
     writeJsonAtomic(this.configFile, { ...config, credentials });
   }
-  list(): CloudCredentialMeta[] {
-    return this.read().map(credential => ({ id: credential.id, platform: credential.platform, scopes: credential.scopes, createdAt: credential.createdAt }));
+
+  async list(): Promise<CloudCredentialMeta[]> {
+    return this.read();
   }
-  has(id: string): boolean { return this.read().some(credential => credential.id === id); }
-  platformOf(id: string): 'github' | 'gitlab' | undefined { return this.read().find(credential => credential.id === id)?.platform; }
+  async has(id: string): Promise<boolean> {
+    return this.read().some(credential => credential.id === id);
+  }
+  async platformOf(id: string): Promise<'github' | 'gitlab' | undefined> {
+    return this.read().find(credential => credential.id === id)?.platform;
+  }
   /** In-process only: the token never leaves the backend process. */
-  getTokenForPlatform(platform: 'github' | 'gitlab'): string | null { return this.read().find(credential => credential.platform === platform)?.token ?? null; }
-  create(platform: 'github' | 'gitlab', token: string): CloudCredentialMeta {
+  async getTokenForPlatform(platform: 'github' | 'gitlab'): Promise<string | null> {
+    const credential = this.read().find(entry => entry.platform === platform);
+    if (!credential) return null;
+    return this.tokens.get(credentialAccount(credential.id));
+  }
+  async create(platform: 'github' | 'gitlab', token: string): Promise<CloudCredentialMeta> {
     const credentials = this.read();
     if (credentials.some(credential => credential.platform === platform)) throw new Error('CREDENTIAL_EXISTS');
-    const credential: CloudCredential = { id: randomUUID(), platform, token, scopes: [], createdAt: new Date().toISOString() };
+    const credential: CloudCredential = { id: randomUUID(), platform, scopes: [], createdAt: new Date().toISOString() };
+    await this.tokens.set(credentialAccount(credential.id), token);
     credentials.push(credential);
     this.write(credentials);
-    return { id: credential.id, platform: credential.platform, scopes: credential.scopes, createdAt: credential.createdAt };
+    return credential;
   }
-  delete(id: string): void {
+  async delete(id: string): Promise<void> {
     const credentials = this.read();
     if (!credentials.some(credential => credential.id === id)) throw new Error('CREDENTIAL_NOT_FOUND');
+    await this.tokens.delete(credentialAccount(id));
     this.write(credentials.filter(credential => credential.id !== id));
   }
 }

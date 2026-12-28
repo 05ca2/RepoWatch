@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { temporaryDirectory } from './helpers';
 
 function command(home: string, args: string[]) {
-  const child = spawn(process.execPath, ['--import', 'tsx', path.resolve(__dirname, '../src/cli.ts'), ...args], { env: { ...process.env, REPO_WATCH_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['--import', 'tsx', path.resolve(__dirname, '../src/cli.ts'), ...args], { env: { ...process.env, REPO_WATCH_HOME: home, REPO_WATCH_KEYCHAIN_PATH: path.join(home, 'no-keychain') }, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   child.stdout.on('data', data => { output += data; });
   child.stderr.on('data', data => { output += data; });
@@ -62,7 +62,7 @@ describe('CLI daemon lifecycle', () => {
 
   it('built CLI runs without a TypeScript loader (bundled shared smoke test)', async () => {
     const home = await temporaryDirectory();
-    const result = spawn(process.execPath, [path.resolve(__dirname, '../dist/cli.js'), 'status'], { env: { ...process.env, REPO_WATCH_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const result = spawn(process.execPath, [path.resolve(__dirname, '../dist/cli.js'), 'status'], { env: { ...process.env, REPO_WATCH_HOME: home, REPO_WATCH_KEYCHAIN_PATH: path.join(home, 'no-keychain') }, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     result.stdout.on('data', data => { output += data; });
     result.stderr.on('data', data => { output += data; });

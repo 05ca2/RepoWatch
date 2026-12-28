@@ -106,4 +106,19 @@ describe('Manual page', () => {
     expect(text).toContain('列出云端仓库');
     expect(text).toContain('添加选中仓库');
   });
+
+  it('describes token storage as macOS keychain with 600 tokens.json fallback', () => {
+    render(<Manual />);
+    const security = document.getElementById('manual-security');
+    const quickstart = document.getElementById('manual-quickstart');
+    expect(security).not.toBeNull();
+    expect(quickstart).not.toBeNull();
+    for (const section of [security!, quickstart!]) {
+      const text = section.textContent ?? '';
+      expect(text).toContain('系统钥匙串（macOS）');
+      expect(text).toContain('tokens.json');
+      expect(text).toContain('兼容读取旧');
+      expect(text).not.toContain('600 文件');
+    }
+  });
 });

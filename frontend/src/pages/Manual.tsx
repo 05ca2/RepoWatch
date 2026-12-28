@@ -47,7 +47,7 @@ const STORAGE_FILES: Array<{ file: string; description: string }> = [
   { file: 'events.jsonl', description: '事件原始档案（权威源），只追加，写后 fsync' },
   { file: 'events.db', description: 'SQLite 索引（id UNIQUE），可从 JSONL 完整幂等重建' },
   { file: 'fp-cache.db', description: '文件指纹缓存（rename 关联用）' },
-  { file: 'config.json', description: '仓库注册表 + 云端凭据，权限 600，原子写入' },
+  { file: 'config.json', description: '仓库注册表 + 云端凭据元数据，权限 600，原子写入' },
   { file: 'repo-watch.pid', description: '单实例锁（含 pid 与启动时间）' },
 ];
 
@@ -218,7 +218,8 @@ export function Manual() {
         </h2>
         <ul className={styles.list}>
           <li>
-            云端 token 仅存于 <code>config.json</code>（<strong>600</strong>，原子写入），绝不进入任何响应、日志、错误
+            云端 token 与 webhook 密钥仅存于<strong>系统钥匙串（macOS）</strong>；不可用时回退 600 权限{' '}
+            <code>tokens.json</code>（兼容读取旧 <code>config.json</code>），绝不进入任何响应、日志、错误
             message 或事件 detail。页面上的 PAT 输入框为密码框，保存后不回显。
           </li>
           <li>
@@ -284,8 +285,9 @@ export function Manual() {
             浏览器打开 <code>http://127.0.0.1:6500</code> 查看事件流 / 文件浏览。
           </li>
           <li>
-            云端仓库：在应用「仓库管理」页添加 GitHub / GitLab PAT，token 仅存{' '}
-            <code>config.json</code>（<strong>600</strong>）。
+            云端仓库：在应用「仓库管理」页添加 GitHub / GitLab PAT，token 仅存
+            <strong>系统钥匙串（macOS）</strong>；不可用时回退 600 权限 <code>tokens.json</code>
+            （兼容读取旧 <code>config.json</code>）。
           </li>
         </ol>
 
@@ -330,7 +332,8 @@ export function Manual() {
           </li>
         </ol>
         <p>
-          PAT 仅存本机 <code>config.json</code>（<strong>600</strong>），永不上传，也不会在页面或日志中回显。
+          PAT 仅存本机<strong>系统钥匙串（macOS）</strong>；不可用时回退 600 权限{' '}
+          <code>tokens.json</code>（兼容读取旧 <code>config.json</code>），永不上传，也不会在页面或日志中回显。
         </p>
         <p className={styles.source}>来源：README §3 / §6 + 应用 UI</p>
       </section>

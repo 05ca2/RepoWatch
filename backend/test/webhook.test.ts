@@ -8,7 +8,10 @@ import { AppDatabase } from '../src/store/db';
 import { EventStore } from '../src/store/eventStore';
 import { Registry } from '../src/registry';
 import { temporaryDirectory } from './helpers';
+import { writeJsonAtomic } from '../src/config';
+import { TokenStore, TokenStoreUnavailable } from '../src/secrets/tokenStore';
 import type { Event } from '@repo-watch/shared';
+import { FileTokenStore } from '../src/secrets/fileTokenStore';
 
 let app: FastifyInstance, home: string, store: EventStore, registry: Registry, db: AppDatabase, port: number;
 const ZERO_HASH = '0'.repeat(40);
@@ -25,8 +28,9 @@ beforeEach(async () => {
   home = await temporaryDirectory();
   db = new AppDatabase(path.join(home, 'events.db'));
   store = new EventStore(db, path.join(home, 'events.jsonl'));
+  writeJsonAtomic(path.join(home, 'config.json'), {}); // 0600 config file exists as in production
   registry = new Registry(db, path.join(home, 'config.json'));
-  app = await createServer({ store, registry, configFile: path.join(home, 'config.json') });
+  app = await createServer({ store, registry, configFile: path.join(home, 'config.json'), tokenStore: new FileTokenStore(home) });
   await app.listen({ host: '127.0.0.1', port: 0 });
   port = (app.server.address() as { port: number }).port;
 });
@@ -194,7 +198,7 @@ describe('Phase 7 webhook endpoints', () => {
     await registerGithub();
     const failing = new EventStore(new AppDatabase(path.join(home, 'fail.db')), path.join(home, 'fail.jsonl'));
     failing.append = (_input: Parameters<EventStore['append']>[0]) => Promise.reject(new Error('disk full'));
-    const app2 = await createServer({ store: failing, registry, configFile: path.join(home, 'config.json') });
+    const app2 = await createServer({ store: failing, registry, tokenStore: new FileTokenStore(home), configFile: path.join(home, 'config.json') });
     await app2.listen({ host: '127.0.0.1', port: 0 });
     const port2 = (app2.server.address() as { port: number }).port;
     const raw = JSON.stringify({ ref: 'refs/heads/main', after: 'b'.repeat(40), commits: [], sender: { login: 'o' }, repository: { full_name: 'octo/repo' } });
@@ -236,6 +240,45 @@ describe('Phase 7 webhook endpoints', () => {
     await app.inject({ method: 'POST', url: '/api/webhook/secret/rotate', headers: { host: '127.0.0.1:6500', origin: 'http://127.0.0.1:6500' } });
     const config = JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8'));
     expect(config.repositories).toHaveLength(1);
-    expect(typeof config.webhookSecret).toBe('string');
+    // Phase 9 §5.6: webhookSecret no longer in config.json; key stored in TokenStore.
+    expect(config).not.toHaveProperty('webhookSecret');
+    const stored = await new FileTokenStore(home).get('webhook-secret');
+    expect(typeof stored).toBe('string');
+    const raw = JSON.stringify({ zen: 'x' });
+    const ok = await postRaw('/api/webhooks/gitlab', { 'content-type': 'application/json', 'x-gitlab-token': stored ?? '' }, raw);
+    expect(ok.statusCode).toBe(200);
+  });
+
+  it('Phase 9 §3.1: TokenStoreUnavailable → webhook 403 (never 500), credentials CRUD 503 desensitized', async () => {
+    const unavailable: TokenStore = {
+      async get() { throw new TokenStoreUnavailable('keychain locked'); },
+      async set() { throw new TokenStoreUnavailable('keychain locked'); },
+      async delete() { throw new TokenStoreUnavailable('keychain locked'); },
+      async has() { return false; },
+      async probe() { return false; },
+    };
+    const localHeaders = { host: '127.0.0.1:6500', origin: 'http://127.0.0.1:6500' };
+    const broken = await createServer({ store, registry, configFile: path.join(home, 'config.json'), tokenStore: unavailable });
+    await broken.listen({ host: '127.0.0.1', port: 0 });
+    const brokenPort = (broken.server.address() as { port: number }).port;
+    const raw = JSON.stringify({ zen: 'x' });
+    const gh = await fetch(`http://127.0.0.1:${brokenPort}/api/webhooks/github`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-hub-signature-256': githubSignature(raw), 'x-github-event': 'ping' }, body: raw,
+    });
+    expect(gh.status).toBe(403);
+    const gl = await fetch(`http://127.0.0.1:${brokenPort}/api/webhooks/gitlab`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-gitlab-token': 'anything' }, body: raw,
+    });
+    expect(gl.status).toBe(403);
+    const created = await broken.inject({ method: 'POST', url: '/api/credentials', headers: { ...localHeaders, 'content-type': 'application/json' }, payload: { platform: 'github', token: 'top-secret-pat' } });
+    expect(created.body).not.toContain('top-secret-pat');
+    expect(created.statusCode).toBe(503);
+    expect(created.body).not.toContain('keychain locked');
+    const rotated = await broken.inject({ method: 'POST', url: '/api/webhook/secret/rotate', headers: localHeaders });
+    expect(rotated.statusCode).toBe(503);
+    const webhookConfig = await broken.inject({ method: 'GET', url: '/api/webhook/config', headers: localHeaders });
+    expect(webhookConfig.statusCode).toBe(200);
+    expect(webhookConfig.json().secretConfigured).toBe(false);
+    await broken.close();
   });
 });

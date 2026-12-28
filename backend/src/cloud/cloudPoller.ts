@@ -122,7 +122,7 @@ export class CloudPoller {
   private readonly intervalMs: number;
   private readonly backoff = DEFAULT_BACKOFF;
   private readonly onResult?: (result: { ok: boolean; status: number | null }) => void;
-  constructor(private readonly repository: { id: string; type: 'github' | 'gitlab'; remoteUrl?: string; cloudId?: string }, private readonly token: () => string | null, private readonly store: EventStore, private readonly database: AppDatabase, private readonly transport: FetchLike, options: CloudPollerOptions = {}) {
+  constructor(private readonly repository: { id: string; type: 'github' | 'gitlab'; remoteUrl?: string; cloudId?: string }, private readonly token: () => Promise<string | null>, private readonly store: EventStore, private readonly database: AppDatabase, private readonly transport: FetchLike, options: CloudPollerOptions = {}) {
     this.intervalMs = options.intervalMs ?? 5 * 60_000;
     this.backoff = { ...DEFAULT_BACKOFF, ...options.backoff };
     this.onResult = options.onResult;
@@ -156,7 +156,8 @@ export class CloudPoller {
     if (this.running || this.stopped) return;
     this.running = true;
     try {
-      const token = this.token();
+      // Phase 9 §3.3: the provider may be async (keychain read).
+      const token = await this.token();
       if (!token) { this.lastError = { status: 401 }; this.onResult?.({ ok: false, status: 401 }); return; }
       const state = this.state();
       const baseline = state.lastPollAt === null;

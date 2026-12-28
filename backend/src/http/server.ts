@@ -13,12 +13,17 @@ import { ApiError, cloudApiError, errorCode, hostOriginGuard } from './security'
 import { WebhookSecretStore } from '../cloud/webhookSecret';
 import { registerWebhookRoutes, webhookConfigResponse } from '../cloud/webhook';
 import { CloudHttpError, type FetchLike } from '../cloud/cloudClient';
+import { TokenStore, TokenStoreUnavailable, selectTokenStore } from '../secrets/tokenStore';
+import { KeychainTokenStore } from '../secrets/keychainStore';
+import { FileTokenStore } from '../secrets/fileTokenStore';
 import { listGithubRepos } from '../cloud/github';
 import { listGitlabRepos } from '../cloud/gitlab';
 import { sseHub } from './sse';
 
 export interface HttpServices {
   store: EventStore; registry: Registry; configFile: string;
+  /** Phase 9 §3.1: injectable token store; defaults to probe→keychain/file. */
+  tokenStore?: TokenStore;
   watcherState?: (id: string) => 'running' | 'stopped' | 'error';
   frontendDist?: string;
   heartbeatMs?: number;
@@ -35,8 +40,12 @@ function attachment(reply: FastifyReply, filename: string): void {
 
 export async function createServer(services: HttpServices): Promise<FastifyInstance> {
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
-  const credentials = new CredentialStore(services.configFile);
-  const webhookSecrets = new WebhookSecretStore(services.configFile);
+  // Phase 9 §3.1: probe() decides keychain vs 0600 file fallback. Callers may
+  // inject a TokenStore (tests / daemon-managed migration); the default builds
+  // one here. Note: daemon-managed migration passes its already-selected store.
+  const tokenStore = services.tokenStore ?? await selectTokenStore(new KeychainTokenStore(), new FileTokenStore(path.dirname(services.configFile)));
+  const credentials = new CredentialStore(services.configFile, tokenStore);
+  const webhookSecrets = new WebhookSecretStore(tokenStore);
   const transport: FetchLike = services.transport ?? { fetch: globalThis.fetch, now: () => Date.now() };
   const hub = sseHub(services.store);
   const heartbeat = setInterval(() => hub.heartbeat(), services.heartbeatMs ?? 15_000);
@@ -64,9 +73,9 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
   app.get('/api/repos', async request => services.registry.list((request.query as { includeArchived?: string }).includeArchived === '1'));
   app.post('/api/repos', async (request, reply) => {
     const body = RegisterRepositoryBodySchema.parse(request.body);
-    if (body.type !== 'local' && !credentials.has(body.credentialId)) throw new ApiError(404, 'CREDENTIAL_NOT_FOUND', 'Credential not found');
+    if (body.type !== 'local' && !(await credentials.has(body.credentialId))) throw new ApiError(404, 'CREDENTIAL_NOT_FOUND', 'Credential not found');
     // Never send a token to a platform it was not issued for.
-    if (body.type !== 'local' && credentials.platformOf(body.credentialId) !== body.type) throw new ApiError(400, 'VALIDATION_FAILED', 'Credential platform does not match repository type');
+    if (body.type !== 'local' && (await credentials.platformOf(body.credentialId)) !== body.type) throw new ApiError(400, 'VALIDATION_FAILED', 'Credential platform does not match repository type');
     const result = body.type === 'local' ? await services.registry.registerLocal(body) : await services.registry.registerCloud(body);
     await services.onRepositoryStart?.(result.repository.id);
     return reply.code(result.restored ? 200 : 201).send(result.repository);
@@ -120,7 +129,9 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
 
   app.get('/api/cloud/repos', async request => {
     const { platform } = z.object({ platform: z.enum(['github', 'gitlab']) }).parse(request.query);
-    const token = credentials.getTokenForPlatform(platform);
+    let token: string | null;
+    try { token = await credentials.getTokenForPlatform(platform); }
+    catch (error) { if (error instanceof TokenStoreUnavailable) throw new ApiError(503, 'TOKEN_STORE_UNAVAILABLE', 'Token store is unavailable'); throw error; }
     if (!token) throw new ApiError(404, 'CREDENTIAL_NOT_FOUND', 'No credential for this platform');
     try {
       return platform === 'github' ? await listGithubRepos(transport, token) : await listGitlabRepos(transport, token);
@@ -132,13 +143,21 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
   });
   app.post('/api/credentials', async (request, reply) => {
     const body = credentialBody.parse(request.body);
-    return reply.code(201).send(credentials.create(body.platform, body.token));
+    try { return reply.code(201).send(await credentials.create(body.platform, body.token)); }
+    catch (error) {
+      if (error instanceof TokenStoreUnavailable) throw new ApiError(503, 'TOKEN_STORE_UNAVAILABLE', 'Token store is unavailable');
+      throw error;
+    }
   });
   app.get('/api/credentials', async () => credentials.list());
   app.delete('/api/credentials/:id', async (request, reply) => {
     const id = idSchema.parse((request.params as { id: string }).id);
-    const platform = credentials.platformOf(id);
-    credentials.delete(id);
+    let platform: 'github' | 'gitlab' | undefined;
+    try { platform = await credentials.platformOf(id); await credentials.delete(id); }
+    catch (error) {
+      if (error instanceof TokenStoreUnavailable) throw new ApiError(503, 'TOKEN_STORE_UNAVAILABLE', 'Token store is unavailable');
+      throw error;
+    }
     // A deleted credential must stop every poller that depended on it.
     if (platform) await services.onCredentialDeleted?.(platform);
     return reply.code(204).send();
@@ -154,7 +173,9 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
   registerWebhookRoutes(app, { store: services.store, registry: services.registry, secrets: webhookSecrets });
   app.get('/api/webhook/config', async () => webhookConfigResponse(webhookSecrets));
   app.post('/api/webhook/secret/rotate', async (_request, reply) => {
-    const secret = webhookSecrets.rotate();
+    let secret: string;
+    try { secret = await webhookSecrets.rotate(); }
+    catch (error) { if (error instanceof TokenStoreUnavailable) throw new ApiError(503, 'TOKEN_STORE_UNAVAILABLE', 'Token store is unavailable'); throw error; }
     // The one contract-sanctioned plaintext response; the old secret is now
     // dead and every platform hook must be updated by the user.
     return reply.code(201).send({ secret });

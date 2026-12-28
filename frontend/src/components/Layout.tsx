@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router-dom';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { Sidebar } from './Sidebar';
+import { StarPrompt } from './StarPrompt';
 import styles from '../styles/layout.module.css';
 
 export function Layout() {
@@ -17,6 +18,7 @@ export function Layout() {
           <Outlet />
         </main>
       </div>
+      <StarPrompt />
     </div>
   );
 }

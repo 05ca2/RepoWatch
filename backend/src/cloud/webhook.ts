@@ -6,6 +6,7 @@ import { ApiError } from '../http/security';
 import { WebhookSecretStore } from './webhookSecret';
 import { mapCloudEvent, findRepoByCloudName, type CloudEventInput } from './mapping';
 import { normalizeGithubWebhook, normalizeGitlabWebhook } from './normalize';
+import { TokenStoreUnavailable } from '../secrets/tokenStore';
 
 export const WEBHOOK_BODY_LIMIT = 1024 * 1024;
 export const WEBHOOK_GITHUB_URL = 'http://127.0.0.1:6500/api/webhooks/github';
@@ -16,6 +17,12 @@ function header(request: FastifyRequest, name: string): string {
   const value = request.headers[name];
   const first = Array.isArray(value) ? value[0] : value;
   return typeof first === 'string' ? first : '';
+}
+
+/** §3.1 降级语义: an unusable token store on the hot path is "not
+ * configured" (403), never a 500. */
+function secretUnreachable(error: unknown): boolean {
+  return error instanceof TokenStoreUnavailable;
 }
 
 /**
@@ -64,11 +71,15 @@ export function registerWebhookRoutes(app: FastifyInstance, options: { store: Ev
     }
 
     scope.post('/api/webhooks/github', async (request, reply) => {
-      if (!options.secrets.isConfigured()) throw new ApiError(403, 'WEBHOOK_SECRET_NOT_CONFIGURED', 'Webhook secret is not configured');
+      let configured: boolean;
+      try { configured = await options.secrets.isConfigured(); }
+      catch (error) { if (secretUnreachable(error)) throw new ApiError(403, 'WEBHOOK_SECRET_NOT_CONFIGURED', 'Webhook secret is not configured'); throw error; }
+      if (!configured) throw new ApiError(403, 'WEBHOOK_SECRET_NOT_CONFIGURED', 'Webhook secret is not configured');
       const raw = requireBody(request);
-      if (!options.secrets.verifyGithubSignature(raw, header(request, 'x-hub-signature-256'))) {
-        throw new ApiError(401, 'WEBHOOK_SIGNATURE_INVALID', 'Signature verification failed');
-      }
+      let signatureValid: boolean;
+      try { signatureValid = await options.secrets.verifyGithubSignature(raw, header(request, 'x-hub-signature-256')); }
+      catch (error) { if (secretUnreachable(error)) throw new ApiError(403, 'WEBHOOK_SECRET_NOT_CONFIGURED', 'Webhook secret is not configured'); throw error; }
+      if (!signatureValid) throw new ApiError(401, 'WEBHOOK_SIGNATURE_INVALID', 'Signature verification failed');
       const payload = parseJson(raw);
       const eventType = header(request, 'x-github-event');
       ingest(normalizeGithubWebhook(eventType, payload));
@@ -76,11 +87,16 @@ export function registerWebhookRoutes(app: FastifyInstance, options: { store: Ev
     });
 
     scope.post('/api/webhooks/gitlab', async (request, reply) => {
-      if (!options.secrets.isConfigured()) throw new ApiError(403, 'WEBHOOK_SECRET_NOT_CONFIGURED', 'Webhook secret is not configured');
+      // §3.2c: an unconfigured secret is 403, before token comparison.
+      let configured: boolean;
+      try { configured = await options.secrets.isConfigured(); }
+      catch (error) { if (secretUnreachable(error)) throw new ApiError(403, 'WEBHOOK_SECRET_NOT_CONFIGURED', 'Webhook secret is not configured'); throw error; }
+      if (!configured) throw new ApiError(403, 'WEBHOOK_SECRET_NOT_CONFIGURED', 'Webhook secret is not configured');
       const token = header(request, 'x-gitlab-token');
-      if (!token || !options.secrets.constantTimeEquals(token)) {
-        throw new ApiError(401, 'WEBHOOK_SIGNATURE_INVALID', 'Token verification failed');
-      }
+      let tokenValid: boolean;
+      try { tokenValid = Boolean(token) && await options.secrets.constantTimeEquals(token); }
+      catch (error) { if (secretUnreachable(error)) throw new ApiError(403, 'WEBHOOK_SECRET_NOT_CONFIGURED', 'Webhook secret is not configured'); throw error; }
+      if (!tokenValid) throw new ApiError(401, 'WEBHOOK_SIGNATURE_INVALID', 'Token verification failed');
       const raw = requireBody(request);
       const payload = parseJson(raw);
       const headerEvent = header(request, 'x-gitlab-event');
@@ -97,6 +113,9 @@ export function registerWebhookRoutes(app: FastifyInstance, options: { store: Ev
 }
 
 /** GET /api/webhook/config body — fixed shape, never echoes the secret (§3.6). */
-export function webhookConfigResponse(secrets: WebhookSecretStore): { secretConfigured: boolean; githubUrl: string; gitlabUrl: string; tunnelHint: string } {
-  return { secretConfigured: secrets.isConfigured(), githubUrl: WEBHOOK_GITHUB_URL, gitlabUrl: WEBHOOK_GITLAB_URL, tunnelHint: WEBHOOK_TUNNEL_HINT };
+export async function webhookConfigResponse(secrets: WebhookSecretStore): Promise<{ secretConfigured: boolean; githubUrl: string; gitlabUrl: string; tunnelHint: string }> {
+  let secretConfigured: boolean;
+  try { secretConfigured = await secrets.isConfigured(); }
+  catch { secretConfigured = false; }
+  return { secretConfigured, githubUrl: WEBHOOK_GITHUB_URL, gitlabUrl: WEBHOOK_GITLAB_URL, tunnelHint: WEBHOOK_TUNNEL_HINT };
 }

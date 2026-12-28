@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { controlPaths, ensureControlDirectory, readJson } from './config';
+import { controlPaths, ensureControlDirectory, readJson, writeJsonAtomic } from './config';
 import { AppDatabase } from './store/db';
 import { EventStore } from './store/eventStore';
 import { Registry } from './registry';
@@ -12,6 +12,9 @@ import type { FastifyInstance } from 'fastify';
 import { CloudPoller, type CloudPollerOptions } from './cloud/cloudPoller';
 import { CredentialStore } from './services/credentials';
 import { CloudHttpError, type FetchLike } from './cloud/cloudClient';
+import { KeychainTokenStore } from './secrets/keychainStore';
+import { FileTokenStore } from './secrets/fileTokenStore';
+import { TokenStore, LazyTokenStore, credentialAccount, WEBHOOK_SECRET_ACCOUNT, migrateTokensToKeychain, migrationWarning } from './secrets/tokenStore';
 
 export interface PidInfo { pid: number; startedAt: string; }
 
@@ -49,14 +52,78 @@ export class MonitoringService {
   private stopped = false;
   private httpServer?: FastifyInstance;
   readonly credentials: CredentialStore;
+  tokens: TokenStore;
   transport?: FetchLike;
   cloudPollerOptions?: CloudPollerOptions;
+  private _tokenStoreOverride?: TokenStore;
+  /** Test seam: inject the keychain used by start() migration. */
+  migrationKeychainOverride?: KeychainTokenStore;
+  /** Test seam: inject the token store (skips probe + migration). */
+  get tokenStoreOverride(): TokenStore | undefined { return this._tokenStoreOverride; }
+  set tokenStoreOverride(store: TokenStore | undefined) {
+    this._tokenStoreOverride = store;
+    if (store) { this.tokens = store; this.credentials.setTokenStore(store); }
+  }
   constructor(root?: string) {
     this.paths = ensureControlDirectory(root);
     this.database = new AppDatabase(this.paths.database);
     this.store = new EventStore(this.database, this.paths.events);
     this.registry = new Registry(this.database, this.paths.config);
-    this.credentials = new CredentialStore(this.paths.config);
+    // Selection happens lazily on the first token operation (or eagerly during
+    // start() migration when legacy secrets exist); read-only commands never
+    // probe the login keychain.
+    this.tokens = new LazyTokenStore(new KeychainTokenStore(), new FileTokenStore(this.paths.root, this.paths.config));
+    this.credentials = new CredentialStore(this.paths.config, this.tokens);
+  }
+
+  /** §3.2 migration: only the daemon start path calls this. */
+  private async migrateSecrets(): Promise<void> {
+    if (this.tokenStoreOverride) return;
+    const config = readJson<{ credentials?: { id: string; token?: string }[]; webhookSecret?: string }>(this.paths.config, {});
+    const tokens: { account: string; value: string }[] = [];
+    for (const credential of config.credentials ?? []) {
+      if (typeof credential.token === 'string' && credential.token.length > 0) tokens.push({ account: credentialAccount(credential.id), value: credential.token });
+    }
+    if (typeof config.webhookSecret === 'string' && config.webhookSecret.length > 0) tokens.push({ account: WEBHOOK_SECRET_ACCOUNT, value: config.webhookSecret });
+    if (tokens.length === 0) return; // nothing to migrate; LazyTokenStore probes on first use
+    const keychain = this.migrationKeychainOverride ?? new KeychainTokenStore();
+    const file = new FileTokenStore(this.paths.root, this.paths.config);
+    let migrated: boolean;
+    let store: TokenStore;
+    try {
+      const result = await migrateTokensToKeychain({
+      tokens, keychain, file, configFile: this.paths.config,
+      readConfigText: () => fs.readFileSync(this.paths.config, 'utf8'),
+      // §3.2: write config.json.bak (600) before any keychain mutation.
+      writeConfigText: text => fs.writeFileSync(`${this.paths.config}.bak`, text, { mode: 0o600 }),
+      persistConfig: () => {
+        // §3.2 field mapping: drop tokens from credentials rows, drop the
+        // webhookSecret key; atomic 600 write via the registry-style writer.
+        const current = readJson<Record<string, unknown>>(this.paths.config, {});
+        const credentials = (current.credentials as { id: string; platform: string; scopes: string[]; createdAt: string; token?: string }[] ?? []).map(({ token: _token, ...rest }) => rest);
+        const rest = { ...current };
+        delete rest.webhookSecret;
+        writeJsonAtomic(this.paths.config, { ...rest, credentials });
+      },
+      });
+      migrated = result.migrated;
+      store = result.store;
+    } catch {
+      // Defensive: migration must never abort daemon startup.
+      console.warn(migrationWarning('unexpected migration error'));
+      migrated = false;
+      store = file;
+    }
+    this.tokens = store;
+    this.credentials.setTokenStore(store);
+    if (!migrated) {
+      // Failed migration: keep a 0600 file store (never retry probe on the
+      // hot webhook path); config.json remains untouched with legacy tokens.
+      this.tokens = file;
+      this.credentials.setTokenStore(file);
+    } else {
+      console.log(`repo-watch: migrated ${tokens.length} secret(s) to the macOS keychain`);
+    }
   }
 
   async startRepository(id: string): Promise<void> {
@@ -122,6 +189,9 @@ export class MonitoringService {
   }
   setHttpServer(server: FastifyInstance): void { this.httpServer = server; }
   async start(): Promise<void> {
+    // §3.2: migration runs only on the daemon start path, before repositories
+    // start polling (they read tokens through the selected store).
+    await this.migrateSecrets();
     for (const repository of this.registry.list()) await this.startRepository(repository.id);
   }
 
@@ -209,6 +279,7 @@ export async function runDaemon(root?: string, options: RunDaemonOptions = {}): 
     await service.start();
     const app = await createServer({
       store: service.store, registry: service.registry, configFile: paths.config,
+      tokenStore: service.tokens, // Phase 9 §3.2: share the store selected by start() migration
       watcherState: id => service.watcherState(id),
       onRepositoryStart: id => service.startRepository(id),
       onRepositoryStop: id => service.stopRepository(id),

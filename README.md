@@ -40,7 +40,8 @@ npm run build
 | `events.jsonl` | 事件原始档案（权威源），只追加，写后 fsync |
 | `events.db` | SQLite 索引（`id` UNIQUE），可从 JSONL 完整幂等重建 |
 | `fp-cache.db` | 文件指纹缓存（rename 关联用） |
-| `config.json` | 仓库注册表 + 云端凭据，权限 **600**，原子写入 |
+| `config.json` | 仓库注册表 + 凭据元数据（迁移成功后不含 token），权限 **600**，原子写入 |
+| `tokens.json` | 钥匙串不可用时的 token 回退存储，权限 **600**，原子写入 |
 | `repo-watch.pid` | 单实例锁（含 pid 与启动时间） |
 
 ## 5. 功能
@@ -52,7 +53,7 @@ npm run build
 
 ## 6. 安全
 
-- 云端 token 仅存于 `config.json`（**600**，原子写入），绝不进入任何响应、日志、错误 message 或事件 detail。
+- 云端 token 与 webhook 密钥优先存于**系统钥匙串（macOS）**（`security -i` 经 stdin 传值，不进入进程参数）。迁移成功时 `config.json` 不含任何 secret；若钥匙串不可用或迁移跳过，旧 token 暂留 `config.json`（**600**），新 token 写入 `tokens.json`（**600**，原子写入）。token 绝不进入任何响应、日志、错误 message 或事件 detail。
 - 服务仅绑定 **`127.0.0.1`**；Host 白名单 + 修改类请求强制同源 Origin，防 DNS rebinding 与本机 CSRF。
 - 路径穿越防护：拒绝绝对路径、`..`、`\`、NUL、`-` 开头、`.git/` 及符号链接逃逸；git 历史版本走 git tree 校验，ref 仅接受 40 位 SHA。
 - 预览 MIME 白名单（文本一律 `text/plain`、图片、PDF，禁 SVG），`nosniff` + `CSP sandbox`；下载走 `attachment`。

@@ -1,0 +1,12 @@
+{
+  "name": "repo-watch-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Repo Watch Playwright E2E（独立于根 workspaces 与 scripts/test.sh）",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.57.0"
+  }
+}

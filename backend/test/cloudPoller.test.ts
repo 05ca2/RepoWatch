@@ -104,7 +104,7 @@ describe('cloud event mapping', () => {
 
 describe('cloud poller', () => {
   const repository = { id: repoId, type: 'github' as const, remoteUrl: 'https://github.com/o/r', cloudId: 'o/r' };
-  const poller = (t: FetchLike, token: () => string | null = () => 'gh-token') => new CloudPoller(repository, token, store, db, t, { intervalMs: 60_000 });
+  const poller = (t: FetchLike, token: () => Promise<string | null> = async () => 'gh-token') => new CloudPoller(repository, token, store, db, t, { intervalMs: 60_000 });
 
   it('establishes a baseline, then stores only newer events once', async () => {
     let payload = [githubPush('9'), githubPush('8')];
@@ -200,7 +200,7 @@ describe('cloud poller', () => {
   });
 
   it('reports credential loss as a 401 error state', async () => {
-    const p = poller(transport(() => json([])), () => null);
+    const p = poller(transport(() => json([])), async () => null);
     await p.poll();
     expect(p.errored).toBe(true);
     await p.stop();

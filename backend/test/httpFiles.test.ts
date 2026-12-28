@@ -7,6 +7,7 @@ import { AppDatabase } from '../src/store/db';
 import { EventStore } from '../src/store/eventStore';
 import { Registry } from '../src/registry';
 import { commitFile, createRepository, temporaryDirectory } from './helpers';
+import { FileTokenStore } from '../src/secrets/fileTokenStore';
 
 let app: FastifyInstance, home: string, repo: string, id: string, hash: string;
 beforeEach(async () => {
@@ -23,7 +24,7 @@ beforeEach(async () => {
   const store = new EventStore(db, path.join(home, 'events.jsonl'));
   const registry = new Registry(db, path.join(home, 'config.json'));
   id = (await registry.registerLocal({ type: 'local', path: repo })).repository.id;
-  app = await createServer({ store, registry, configFile: path.join(home, 'config.json') });
+  app = await createServer({ store, registry, configFile: path.join(home, 'config.json'), tokenStore: new FileTokenStore(home) });
 });
 afterEach(async () => {
   await app.close();

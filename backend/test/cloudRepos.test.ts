@@ -8,6 +8,7 @@ import { EventStore } from '../src/store/eventStore';
 import { Registry } from '../src/registry';
 import { temporaryDirectory } from './helpers';
 import type { FetchLike } from '../src/cloud/cloudClient';
+import { FileTokenStore } from '../src/secrets/fileTokenStore';
 
 let app: FastifyInstance, home: string, store: EventStore, calls: string[];
 const headers = { host: '127.0.0.1:6500', origin: 'http://127.0.0.1:6500' };
@@ -29,6 +30,7 @@ describe('GET /api/cloud/repos', () => {
   it('pages through every GitHub page, sorts by name and validates URLs', async () => {
     app = await createServer({
       store, registry: new Registry(store.database, path.join(home, 'config.json')), configFile: path.join(home, 'config.json'),
+      tokenStore: new FileTokenStore(home),
       transport: transport(url => url.includes('page=2')
         ? json([{ full_name: 'o/alpha', name: 'alpha', html_url: 'https://github.com/o/alpha' }], { headers: { link: '' } })
         : json([{ full_name: 'o/zeta', name: 'zeta', html_url: 'https://github.com/o/zeta' }, { full_name: 'bad', name: 'bad', html_url: 'https://evil.example/bad' }], { headers: { link: '<https://api.github.com/user/repos?per_page=100&page=2>; rel="next"' } })),
@@ -48,6 +50,7 @@ describe('GET /api/cloud/repos', () => {
   it('pages GitLab projects by x-next-page and rejects subgroups', async () => {
     app = await createServer({
       store, registry: new Registry(store.database, path.join(home, 'config.json')), configFile: path.join(home, 'config.json'),
+      tokenStore: new FileTokenStore(home),
       transport: transport(url => url.includes('page=2')
         ? json([{ path_with_namespace: 'g/two', name: 'two', web_url: 'https://gitlab.com/g/two' }], { headers: { 'x-next-page': '' } })
         : json([{ path_with_namespace: 'g/sub/deep', name: 'deep', web_url: 'https://gitlab.com/g/sub/deep' }], { headers: { 'x-next-page': '2' } })),    });
@@ -59,7 +62,7 @@ describe('GET /api/cloud/repos', () => {
 
   it('maps platform/credential/upstream failures to the Phase 4 status table', async () => {
     app = await createServer({
-      store, registry: new Registry(store.database, path.join(home, 'config.json')), configFile: path.join(home, 'config.json'),
+      store, registry: new Registry(store.database, path.join(home, 'config.json')), configFile: path.join(home, 'config.json'), tokenStore: new FileTokenStore(home),
       transport: transport(() => json({ message: 'x' }, { status: 401 })),
     });
     const missing = await app.inject({ method: 'GET', url: '/api/cloud/repos', headers });
@@ -86,7 +89,7 @@ describe('GET /api/cloud/repos', () => {
       const db = new AppDatabase(path.join(home, 'events.db'));
       const local = new EventStore(db, path.join(home, 'events.jsonl'));
       const server = await createServer({
-        store: local, registry: new Registry(db, path.join(home, 'config.json')), configFile: path.join(home, 'config.json'),
+        store: local, registry: new Registry(db, path.join(home, 'config.json')), configFile: path.join(home, 'config.json'), tokenStore: new FileTokenStore(home),
         transport: transport(() => upstream.clone()),
       });
       await server.inject({ method: 'POST', url: '/api/credentials', headers: { ...headers, 'content-type': 'application/json' }, payload: { platform: 'github', token: 't' } });

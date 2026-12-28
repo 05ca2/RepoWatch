@@ -7,13 +7,14 @@ import { AppDatabase } from '../src/store/db';
 import { EventStore } from '../src/store/eventStore';
 import { Registry } from '../src/registry';
 import { newRepoId, temporaryDirectory } from './helpers';
+import { FileTokenStore } from '../src/secrets/fileTokenStore';
 
 let home: string, store: EventStore, app: Awaited<ReturnType<typeof createServer>>;
 beforeEach(async () => {
   home = await temporaryDirectory();
   const db = new AppDatabase(path.join(home, 'events.db'));
   store = new EventStore(db, path.join(home, 'events.jsonl'));
-  app = await createServer({ store, registry: new Registry(db, path.join(home, 'config.json')), configFile: path.join(home, 'config.json') });
+  app = await createServer({ store, registry: new Registry(db, path.join(home, 'config.json')), tokenStore: new FileTokenStore(home), configFile: path.join(home, 'config.json') });
   await app.listen({ host: '127.0.0.1', port: 0 });
 });
 afterEach(async () => { await app.close(); store.close(); fs.rmSync(home, { recursive: true, force: true }); });
@@ -62,7 +63,7 @@ describe('SSE', () => {
     await app.close();
     const db = new AppDatabase(path.join(home, 'events.db'));
     store = new EventStore(db, path.join(home, 'events.jsonl'));
-    app = await createServer({ store, registry: new Registry(db, path.join(home, 'config.json')), configFile: path.join(home, 'config.json'), heartbeatMs: 50 });
+    app = await createServer({ store, registry: new Registry(db, path.join(home, 'config.json')), configFile: path.join(home, 'config.json'), tokenStore: new FileTokenStore(home), heartbeatMs: 50 });
     await app.listen({ host: '127.0.0.1', port: 0 });
     const client = await connect();
     expect(client.response.headers['content-type']).toBe('text/event-stream');
