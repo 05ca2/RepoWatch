@@ -12,6 +12,7 @@ import type { FastifyInstance } from 'fastify';
 import { CloudPoller, type CloudPollerOptions } from './cloud/cloudPoller';
 import { CredentialStore } from './services/credentials';
 import { CloudHttpError, type FetchLike } from './cloud/cloudClient';
+import { MirrorManager } from './mirror/mirrorManager';
 import { KeychainTokenStore } from './secrets/keychainStore';
 import { FileTokenStore } from './secrets/fileTokenStore';
 import { TokenStore, LazyTokenStore, credentialAccount, WEBHOOK_SECRET_ACCOUNT, migrateTokensToKeychain, migrationWarning } from './secrets/tokenStore';
@@ -52,6 +53,7 @@ export class MonitoringService {
   private stopped = false;
   private httpServer?: FastifyInstance;
   readonly credentials: CredentialStore;
+  readonly mirrors: MirrorManager;
   tokens: TokenStore;
   transport?: FetchLike;
   cloudPollerOptions?: CloudPollerOptions;
@@ -74,6 +76,7 @@ export class MonitoringService {
     // probe the login keychain.
     this.tokens = new LazyTokenStore(new KeychainTokenStore(), new FileTokenStore(this.paths.root, this.paths.config));
     this.credentials = new CredentialStore(this.paths.config, this.tokens);
+    this.mirrors = new MirrorManager({ controlRoot: this.paths.root });
   }
 
   /** §3.2 migration: only the daemon start path calls this. */
@@ -137,7 +140,14 @@ export class MonitoringService {
         { id: repository.id, type: platform, remoteUrl: repository.remoteUrl, cloudId: repository.cloudId },
         () => this.credentials.getTokenForPlatform(platform),
         this.store, this.database, this.transport ?? { fetch: globalThis.fetch, now: () => Date.now() },
-        { ...this.cloudPollerOptions, onResult: result => { if (result.ok) this.cloudPollSucceeded(repository.id); else this.cloudPollFailed(repository.id, result.status ?? 0); } },
+        { ...this.cloudPollerOptions, onResult: result => {
+          if (result.ok) {
+            this.cloudPollSucceeded(repository.id);
+            // Phase 10a §3.1: mirror refresh rides on the poll cycle; failures
+            // only log (mirror stays ready) and the next poll retries.
+            void this.mirrors.pull(repository.id).catch(() => undefined);
+          } else this.cloudPollFailed(repository.id, result.status ?? 0);
+        } },
       );
       // Register before the first poll: a failing first poll (429/401) must leave
       // the repository in a known running/error state, not as "stopped".
@@ -192,7 +202,13 @@ export class MonitoringService {
     // §3.2: migration runs only on the daemon start path, before repositories
     // start polling (they read tokens through the selected store).
     await this.migrateSecrets();
-    for (const repository of this.registry.list()) await this.startRepository(repository.id);
+    for (const repository of this.registry.list()) {
+      // Phase 10a §3.1: a daemon restart must leave cloud mirrors consistent.
+      if (repository.type !== 'local' && repository.remoteUrl && !repository.archived) {
+        void this.mirrors.ensureMirror(repository.id, repository.remoteUrl).catch(() => undefined);
+      }
+      await this.startRepository(repository.id);
+    }
   }
 
   status(): { running: boolean; pid: number | null; repos: { id: string; name: string; lastSyncedAt: string | null; watcherState: string }[]; events: number } {
@@ -280,6 +296,7 @@ export async function runDaemon(root?: string, options: RunDaemonOptions = {}): 
     const app = await createServer({
       store: service.store, registry: service.registry, configFile: paths.config,
       tokenStore: service.tokens, // Phase 9 §3.2: share the store selected by start() migration
+      mirrorManager: service.mirrors, // Phase 10a: one shared mirror manager
       watcherState: id => service.watcherState(id),
       onRepositoryStart: id => service.startRepository(id),
       onRepositoryStop: id => service.stopRepository(id),

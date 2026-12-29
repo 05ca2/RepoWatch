@@ -5,6 +5,7 @@ import type {
   CloudRepo,
   Event,
   FileEntry,
+  MirrorInfo,
   Repository,
   StatusResponse,
   WebhookConfig,
@@ -37,6 +38,8 @@ export interface FakeTransportOptions {
   cloudRepos?: CloudRepo[];
   cloudReposError?: CloudReposErrorOption;
   webhookConfig?: Partial<WebhookConfig>;
+  mirrorStatus?: Partial<MirrorInfo>;
+  starred?: boolean | null;
 }
 
 export interface FakeTransport extends Transport {
@@ -419,6 +422,22 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
         }
         return new Response(new Uint8Array([0]), { status: 200, headers });
       }
+      if (segments.length === 4 && segments[3] === 'mirror' && httpMethod === 'GET') {
+        const repo = findRepo(repoId);
+        if (!repo) return errorResponse(404, 'REPO_NOT_FOUND', 'Repository not found');
+        const mirror = options.mirrorStatus ?? {};
+        return jsonResponse(200, {
+          status: mirror.status ?? 'ready',
+          lastSyncedAt:
+            mirror.lastSyncedAt !== undefined ? mirror.lastSyncedAt : repo.lastSyncedAt,
+          ...(mirror.message !== undefined ? { message: mirror.message } : {}),
+        });
+      }
+      if (segments.length === 5 && segments[3] === 'mirror' && segments[4] === 'sync' && httpMethod === 'POST') {
+        const repo = findRepo(repoId);
+        if (!repo) return errorResponse(404, 'REPO_NOT_FOUND', 'Repository not found');
+        return noContent();
+      }
     }
 
     if (segments[0] === 'api' && segments[1] === 'status' && segments.length === 2 && httpMethod === 'GET') {
@@ -448,6 +467,15 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
         return errorResponse(status, code, message ?? code, details);
       }
       return jsonResponse(200, options.cloudRepos ?? []);
+    }
+
+    if (segments[0] === 'api' && segments[1] === 'github' && segments[2] === 'starred' && httpMethod === 'GET') {
+      const owner = url.searchParams.get('owner') ?? '';
+      const repo = url.searchParams.get('repo') ?? '';
+      if (!owner || !repo) {
+        return errorResponse(400, 'VALIDATION_FAILED', 'owner and repo are required');
+      }
+      return jsonResponse(200, { starred: options.starred ?? null });
     }
 
     if (segments[0] === 'api' && segments[1] === 'webhook') {

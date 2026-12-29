@@ -8,6 +8,8 @@ import { EventStore } from '../src/store/eventStore';
 import { Registry } from '../src/registry';
 import { createRepository, temporaryDirectory } from './helpers';
 import { FileTokenStore } from '../src/secrets/fileTokenStore';
+import type { MirrorManager } from '../src/mirror/mirrorManager';
+import type { MirrorState } from '../src/mirror/mirrorPaths';
 
 let app: FastifyInstance, home: string, repo: string, store: EventStore, registry: Registry, db: AppDatabase;
 const get = (url: string) => app.inject({ method: 'GET', url, headers: { host: '127.0.0.1:6500' } });
@@ -23,7 +25,16 @@ beforeEach(async () => {
   db = new AppDatabase(path.join(home, 'events.db'));
   store = new EventStore(db, path.join(home, 'events.jsonl'));
   registry = new Registry(db, path.join(home, 'config.json'));
-  app = await createServer({ store, registry, configFile: path.join(home, 'config.json'), tokenStore: new FileTokenStore(home), watcherState: () => 'running' });
+  // Registration must not kick off real mirror clones in this suite: a stub
+  // manager keeps every ensureMirror/pull/sync a harmless no-op.
+  const noopMirror = {
+    ensureMirror: async (_id: string): Promise<MirrorState> => ({ status: 'error', lastSyncedAt: null, message: 'disabled' }),
+    pull: async (_id: string): Promise<MirrorState> => ({ status: 'error', lastSyncedAt: null, message: 'disabled' }),
+    sync: (_id: string): MirrorState => ({ status: 'error', lastSyncedAt: null, message: 'disabled' }),
+    status: (_id: string): MirrorState => ({ status: 'error', lastSyncedAt: null, message: 'disabled' }),
+    dirFor: (id: string) => path.join(home, 'mirrors', id),
+  } as unknown as MirrorManager;
+  app = await createServer({ store, registry, configFile: path.join(home, 'config.json'), tokenStore: new FileTokenStore(home), mirrorManager: noopMirror, watcherState: () => 'running' });
 });
 afterEach(async () => {
   await app.close(); store.close();

@@ -37,6 +37,46 @@
   text-decoration: underline;
 }
 
+.actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.primaryButton,
+.secondaryButton {
+  padding: 2px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.primaryButton {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-contrast);
+}
+
+.primaryButton:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.primaryButton:disabled {
+  opacity: 0.7;
+}
+
+.secondaryButton {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-muted);
+}
+
+.secondaryButton:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text);
+}
+
 .close {
   flex-shrink: 0;
   display: inline-flex;

@@ -6,9 +6,11 @@ import type {
   Event,
   EventQuery,
   FileEntry,
+  MirrorInfo,
   Page,
   Repository,
   ScanResult,
+  StarCheckResponse,
   StatusResponse,
 } from '../types';
 import type { WebhookConfig, WebhookSecretRotateResponse } from '@repo-watch/shared';
@@ -192,4 +194,24 @@ export function getWebhookConfig(client: ApiClient): Promise<WebhookConfig> {
 
 export function rotateWebhookSecret(client: ApiClient): Promise<WebhookSecretRotateResponse> {
   return client.postJson<WebhookSecretRotateResponse>('/api/webhook/secret/rotate', {});
+}
+
+export function getMirrorStatus(client: ApiClient, repoId: string): Promise<MirrorInfo> {
+  return client.request<MirrorInfo>(repoPath(repoId, '/mirror'));
+}
+
+export async function syncMirror(client: ApiClient, repoId: string): Promise<void> {
+  const response = await client.requestRaw(repoPath(repoId, '/mirror/sync'), { method: 'POST' });
+  if (!response.ok) {
+    throw await toApiClientError(response);
+  }
+}
+
+export function checkStarred(
+  client: ApiClient,
+  owner: string,
+  repo: string,
+): Promise<StarCheckResponse> {
+  const params = new URLSearchParams({ owner, repo });
+  return client.request<StarCheckResponse>(`/api/github/starred?${params.toString()}`);
 }

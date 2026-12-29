@@ -26,8 +26,77 @@
 .repoMeta {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-2);
   color: var(--text-muted);
+}
+
+.mirrorStatus {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-size: 12px;
+}
+
+.mirrorBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+
+.mirrorBadge[data-state='ready'] {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.mirrorBadge[data-state='syncing'] {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.mirrorBadge[data-state='error'] {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.mirrorSynced {
+  color: var(--text-muted);
+}
+
+.mirrorSyncButton {
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-muted);
+}
+
+.mirrorSyncButton:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text);
+}
+
+.mirrorSyncButton:disabled {
+  opacity: 0.7;
+}
+
+.mirrorError {
+  color: var(--danger);
+}
+
+.mirrorNotice {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 13px;
 }
 
 .synced {

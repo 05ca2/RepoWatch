@@ -70,3 +70,22 @@ export async function listGithubEvents(transport: FetchLike, token: string, clou
   }, etag);
   return { events: events.reverse(), etag: latestEtag, notModified, rateLimit };
 }
+
+export type StarCheckResult = { starred: true } | { starred: false } | { starred: null; reason: string };
+
+/** Phase 10a §3.3: 204 = starred, 404 = not starred, other upstream failures
+ * surface as a sanitized `null` reason — never tokens or raw upstream text. */
+export async function checkStarred(transport: FetchLike, token: string | null, owner: string, repo: string): Promise<StarCheckResult> {
+  if (!token) return { starred: null, reason: 'NO_CREDENTIAL' };
+  if (!/^[A-Za-z0-9_.-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(repo)) throw new Error('VALIDATION_FAILED');
+  const url = `https://api.github.com/user/starred/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  const response = await cloudGet(transport, { url, token });
+  if (response.status === 204) return { starred: true };
+  if (response.status === 404) return { starred: false };
+  const rate = readRateLimit(response.headers);
+  if (response.status === 401) return { starred: null, reason: 'CREDENTIAL_INVALID' };
+  if (response.status === 429 || (response.status === 403 && (rate.remaining === 0 || response.headers.get('retry-after') !== null))) {
+    return { starred: null, reason: 'RATE_LIMITED' };
+  }
+  return { starred: null, reason: 'UPSTREAM_ERROR' };
+}

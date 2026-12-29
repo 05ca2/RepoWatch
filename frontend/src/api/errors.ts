@@ -32,6 +32,8 @@ export const ERROR_MESSAGES: Record<string, string> = {
   CREDENTIAL_INVALID: 'token 失效，请删除重加',
   CLOUD_RATE_LIMITED: '上游限流，稍后重试',
   INTERNAL_ERROR: '服务内部错误',
+  MIRROR_SYNCING: '镜像同步中，请稍后再试',
+  MIRROR_ERROR: '镜像同步失败，文件暂不可用',
 };
 
 export function errorMessage(error: unknown, fallback = '请求失败'): string {
@@ -72,6 +74,7 @@ const STATUS_CODE_FALLBACK: Record<number, string> = {
   429: 'CLOUD_RATE_LIMITED',
   500: 'INTERNAL_ERROR',
   501: 'NOT_IMPLEMENTED',
+  502: 'MIRROR_ERROR',
 };
 
 export async function toApiClientError(response: Response): Promise<ApiClientError> {

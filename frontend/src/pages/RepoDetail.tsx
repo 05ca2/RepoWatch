@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { ApiClient } from '../api/client';
+import { getMirrorStatus, syncMirror } from '../api/endpoints';
+import { errorMessage } from '../api/errors';
 import { apiClient } from '../api/instance';
 import { EventList } from '../components/EventList';
 import { FilePreview } from '../components/FilePreview';
@@ -11,10 +13,24 @@ import type { EventStreamFilter } from '../hooks/useEventStream';
 import { useEvents } from '../hooks/useEvents';
 import { useRepos } from '../hooks/useRepos';
 import { useStatus } from '../hooks/useStatus';
-import type { EventAction, EventCategory, EventQuery, FileEntry, StatusResponse } from '../types';
-import { ACTION_LABELS, CATEGORY_LABELS, EVENT_ACTIONS } from '../utils/format';
+import type {
+  EventAction,
+  EventCategory,
+  EventQuery,
+  FileEntry,
+  MirrorInfo,
+  MirrorStatus,
+  StatusResponse,
+} from '../types';
+import { ACTION_LABELS, CATEGORY_LABELS, EVENT_ACTIONS, formatDateTime } from '../utils/format';
 import { mergeRepoSummaries } from '../viewModel';
 import styles from '../styles/repoDetail.module.css';
+
+const MIRROR_STATUS_LABELS: Record<MirrorStatus, string> = {
+  syncing: '镜像同步中',
+  ready: '镜像就绪',
+  error: '镜像同步失败',
+};
 
 const EMPTY_STATUS: StatusResponse = { uptime: 0, repos: [] };
 
@@ -59,6 +75,50 @@ export function RepoDetail({ client = apiClient }: RepoDetailProps) {
       setLastSyncedAt(repo.lastSyncedAt);
     }
   }, [repo]);
+
+  const isCloudRepo = repo?.type === 'github' || repo?.type === 'gitlab';
+  const [mirror, setMirror] = useState<MirrorInfo | null>(null);
+  const [mirrorError, setMirrorError] = useState<string | null>(null);
+  const [mirrorBusy, setMirrorBusy] = useState(false);
+  const [mirrorVersion, setMirrorVersion] = useState(0);
+
+  useEffect(() => {
+    if (!isCloudRepo) {
+      setMirror(null);
+      setMirrorError(null);
+      return;
+    }
+    let cancelled = false;
+    setMirrorError(null);
+    getMirrorStatus(client, repoId)
+      .then((info) => {
+        if (cancelled) return;
+        setMirror(info);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setMirror(null);
+        setMirrorError(errorMessage(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, repoId, isCloudRepo, mirrorVersion]);
+
+  async function handleSyncMirror() {
+    if (mirrorBusy) {
+      return;
+    }
+    setMirrorBusy(true);
+    try {
+      await syncMirror(client, repoId);
+      setMirrorVersion((value) => value + 1);
+    } catch (err: unknown) {
+      setMirrorError(errorMessage(err));
+    } finally {
+      setMirrorBusy(false);
+    }
+  }
 
   const [category, setCategory] = useState<'' | EventCategory>('');
   const [action, setAction] = useState<'' | EventAction>('');
@@ -135,6 +195,38 @@ export function RepoDetail({ client = apiClient }: RepoDetailProps) {
             watcherState={repo?.watcherState}
             repoType={repo?.type}
           />
+          {isCloudRepo ? (
+            <span className={styles.mirrorStatus}>
+              <span
+                className={styles.mirrorBadge}
+                data-state={mirror?.status ?? 'loading'}
+                data-testid="mirror-status"
+              >
+                {mirror
+                  ? MIRROR_STATUS_LABELS[mirror.status]
+                  : mirrorError
+                    ? '镜像状态获取失败'
+                    : '镜像状态加载中…'}
+              </span>
+              <span className={styles.mirrorSynced} data-testid="mirror-last-synced">
+                镜像同步时间：{formatDateTime(mirror?.lastSyncedAt ?? null)}
+              </span>
+              <button
+                type="button"
+                className={styles.mirrorSyncButton}
+                data-testid="mirror-sync-button"
+                disabled={mirrorBusy}
+                onClick={() => void handleSyncMirror()}
+              >
+                {mirrorBusy ? '同步中…' : '立即同步'}
+              </button>
+              {mirror?.status === 'error' ? (
+                <span className={styles.mirrorError} role="alert" data-testid="mirror-error">
+                  {mirror.message ?? '镜像同步失败'}
+                </span>
+              ) : null}
+            </span>
+          ) : null}
         </div>
         <span className={styles.streamState} data-testid="stream-state">
           {streamState === 'open'
@@ -287,6 +379,13 @@ export function RepoDetail({ client = apiClient }: RepoDetailProps) {
 
       <section className={styles.filesSection} aria-label="文件浏览器">
         <h2 className={styles.sectionTitle}>文件浏览器</h2>
+        {isCloudRepo && (mirror?.status === 'syncing' || mirror?.status === 'error') ? (
+          <div className={styles.mirrorNotice} role="status" data-testid="mirror-file-notice">
+            {mirror.status === 'syncing'
+              ? '镜像同步中，文件列表暂不可用，请稍后再试'
+              : mirror.message ?? '镜像同步失败，文件暂不可用'}
+          </div>
+        ) : null}
         <div className={styles.browser}>
           <div className={styles.treePane}>
             <FileTree
