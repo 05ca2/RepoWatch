@@ -11,13 +11,14 @@ import {
   GitMerge,
   GitPullRequest,
   GitPullRequestClosed,
+  Clock,
   Tag,
   Trash2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { EventAction } from '../types';
 
-export type EventTone = 'add' | 'modify' | 'delete' | 'rename' | 'git' | 'cloud';
+export type EventTone = 'add' | 'modify' | 'delete' | 'rename' | 'git' | 'cloud' | 'task';
 
 /** 事件动作 → 色彩语义（data-tone），见 Phase 6 spec §3.2。 */
 export const ACTION_TONE: Record<EventAction, EventTone> = {
@@ -38,9 +39,10 @@ export const ACTION_TONE: Record<EventAction, EventTone> = {
   pr_close: 'cloud',
   issue_open: 'cloud',
   issue_close: 'cloud',
+  task_run: 'task',
 };
 
-/** 17 种 action 完整图标映射（lucide-react 具名 import，可 tree-shaking）。 */
+/** 18 种 action 完整图标映射（lucide-react 具名 import，可 tree-shaking）。 */
 export const ACTION_ICON: Record<EventAction, LucideIcon> = {
   add: FilePlus,
   modify: FilePen,
@@ -59,4 +61,5 @@ export const ACTION_ICON: Record<EventAction, LucideIcon> = {
   pr_close: GitPullRequestClosed,
   issue_open: CircleDot,
   issue_close: CircleCheck,
+  task_run: Clock,
 };

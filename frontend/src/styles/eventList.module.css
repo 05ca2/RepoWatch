@@ -57,6 +57,10 @@
   border-left-color: var(--tone-cloud);
 }
 
+.item[data-tone='task'] {
+  border-left-color: var(--warning);
+}
+
 .header {
   display: flex;
   align-items: center;
@@ -106,6 +110,11 @@
   background: var(--tone-cloud-bg);
 }
 
+.item[data-tone='task'] .iconWrap {
+  color: var(--warning);
+  background: var(--warning-bg);
+}
+
 .seq {
   color: var(--text-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -131,6 +140,11 @@
 .cloud {
   background: var(--tone-cloud-bg);
   color: var(--tone-cloud);
+}
+
+.task {
+  background: var(--warning-bg);
+  color: var(--warning);
 }
 
 .action {

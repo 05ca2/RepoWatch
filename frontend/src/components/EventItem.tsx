@@ -1,5 +1,12 @@
 import type { Event } from '../types';
-import { ACTION_LABELS, CATEGORY_LABELS, formatBytes, formatDateTime, shortHash } from '../utils/format';
+import {
+  ACTION_LABELS,
+  CATEGORY_LABELS,
+  RUN_STATUS_LABELS,
+  formatBytes,
+  formatDateTime,
+  shortHash,
+} from '../utils/format';
 import { ACTION_ICON, ACTION_TONE } from '../utils/eventMeta';
 import styles from '../styles/eventList.module.css';
 
@@ -91,6 +98,19 @@ function renderDetail(event: Event) {
           <a href={detail.url} target="_blank" rel="noreferrer">
             查看链接
           </a>
+        </div>
+      );
+    case 'task_run':
+      return (
+        <div className={styles.detail} data-testid="task-run-detail">
+          <span className={styles.message}>任务：{detail.taskName}</span>
+          <span>状态：{RUN_STATUS_LABELS[detail.status]}</span>
+          {detail.exitCode !== null ? <span>退出码：{detail.exitCode}</span> : null}
+          {detail.commitHash !== null ? (
+            <span>
+              提交：<code className={styles.hash}>{shortHash(detail.commitHash)}</code>
+            </span>
+          ) : null}
         </div>
       );
   }

@@ -5,6 +5,7 @@ import type {
   CloudRepo,
   Event,
   EventQuery,
+  CreateTaskBody,
   FileEntry,
   MirrorInfo,
   Page,
@@ -12,6 +13,11 @@ import type {
   ScanResult,
   StarCheckResponse,
   StatusResponse,
+  Task,
+  TaskAgentInfo,
+  TaskRun,
+  TaskTemplate,
+  UpdateTaskBody,
 } from '../types';
 import type { WebhookConfig, WebhookSecretRotateResponse } from '@repo-watch/shared';
 import type { ApiClient } from './client';
@@ -214,4 +220,58 @@ export function checkStarred(
 ): Promise<StarCheckResponse> {
   const params = new URLSearchParams({ owner, repo });
   return client.request<StarCheckResponse>(`/api/github/starred?${params.toString()}`);
+}
+
+function taskPath(id: string, suffix = ''): string {
+  return `/api/tasks/${encodeURIComponent(id)}${suffix}`;
+}
+
+export function getTasks(client: ApiClient, repoId?: string): Promise<Task[]> {
+  const qs = repoId ? `?repoId=${encodeURIComponent(repoId)}` : '';
+  return client.request<Task[]>(`/api/tasks${qs}`);
+}
+
+/** CreateTaskBodySchema 中 enabled/templateId 有默认值，提交时允许省略。 */
+export type CreateTaskPayload = Omit<CreateTaskBody, 'enabled' | 'templateId'> &
+  Partial<Pick<CreateTaskBody, 'enabled' | 'templateId'>>;
+
+export function createTask(client: ApiClient, body: CreateTaskPayload): Promise<Task> {
+  return client.postJson<Task>('/api/tasks', body);
+}
+
+export function updateTask(client: ApiClient, id: string, body: UpdateTaskBody): Promise<Task> {
+  return client.request<Task>(taskPath(id), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteTask(client: ApiClient, id: string): Promise<void> {
+  return client.request<void>(taskPath(id), { method: 'DELETE' });
+}
+
+export function runTask(client: ApiClient, id: string): Promise<{ runId: string }> {
+  return client.postJson<{ runId: string }>(taskPath(id, '/run'), {});
+}
+
+export function getTaskRuns(client: ApiClient, id: string, limit = 20): Promise<TaskRun[]> {
+  return client.request<TaskRun[]>(taskPath(id, `/runs?limit=${limit}`));
+}
+
+export function getTemplates(client: ApiClient): Promise<TaskTemplate[]> {
+  return client.request<TaskTemplate[]>('/api/tasks/templates');
+}
+
+export function getAgents(client: ApiClient): Promise<TaskAgentInfo[]> {
+  return client.request<TaskAgentInfo[]>('/api/tasks/agents');
+}
+
+export function previewCron(
+  client: ApiClient,
+  cron: string,
+  count = 3,
+): Promise<{ next: string[] }> {
+  const params = new URLSearchParams({ cron, count: String(count) });
+  return client.request<{ next: string[] }>(`/api/tasks/cron/preview?${params.toString()}`);
 }

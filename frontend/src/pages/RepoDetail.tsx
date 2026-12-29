@@ -260,6 +260,7 @@ export function RepoDetail({ client = apiClient }: RepoDetailProps) {
               <option value="file">{CATEGORY_LABELS.file}</option>
               <option value="git">{CATEGORY_LABELS.git}</option>
               <option value="cloud">{CATEGORY_LABELS.cloud}</option>
+              <option value="task">{CATEGORY_LABELS.task}</option>
             </select>
           </div>
           <div className={styles.field}>

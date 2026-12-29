@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import fastifyStatic from '@fastify/static';
@@ -21,6 +22,13 @@ import { FileTokenStore } from '../secrets/fileTokenStore';
 import { listGithubRepos } from '../cloud/github';
 import { listGitlabRepos } from '../cloud/gitlab';
 import { sseHub } from './sse';
+import { CreateTaskBodySchema, UpdateTaskBodySchema, type Task, type TaskRun } from '@repo-watch/shared';
+import { TaskStore, readLogTail } from '../tasks/taskStore';
+import { TaskRunner } from '../tasks/taskRunner';
+import { TaskScheduler } from '../tasks/scheduler';
+import { parseCron, nextRuns } from '../tasks/cron';
+import { listAgents } from '../tasks/agentRegistry';
+import { listTemplates } from '../tasks/templates';
 
 export interface HttpServices {
   store: EventStore; registry: Registry; configFile: string;
@@ -28,6 +36,10 @@ export interface HttpServices {
   tokenStore?: TokenStore;
   /** Phase 10a: injectable mirror manager (tests). Created lazily otherwise. */
   mirrorManager?: MirrorManager;
+  /** Phase 10b: task stack. createServer only wires routes — it never starts/stops the scheduler. */
+  taskStore?: TaskStore;
+  taskRunner?: TaskRunner;
+  taskScheduler?: TaskScheduler;
   watcherState?: (id: string) => 'running' | 'stopped' | 'error';
   frontendDist?: string;
   heartbeatMs?: number;
@@ -53,6 +65,18 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
   // Phase 10a §3.1: mirrors live under the control home; tests pass configFile
   // inside their temp home, so the default root follows the config location.
   const mirrorManager = services.mirrorManager ?? new MirrorManager({ controlRoot: path.dirname(services.configFile) });
+  // Phase 10b §3.5: createServer wires the task stack for routes only. Defaults
+  // exist for tests/routes; production passes daemon-owned instances, and this
+  // function never calls scheduler.start()/stop() (no double start).
+  const taskStore = services.taskStore ?? new TaskStore(services.store.database);
+  const taskRunner = services.taskRunner ?? new TaskRunner({
+    store: taskStore, events: services.store, registry: services.registry,
+    controlRoot: path.dirname(services.configFile),
+  });
+  const taskScheduler = services.taskScheduler ?? new TaskScheduler({
+    store: taskStore, runner: taskRunner, registry: services.registry, events: services.store,
+  });
+  (app as unknown as { taskScheduler: TaskScheduler }).taskScheduler = taskScheduler;
   const webhookSecrets = new WebhookSecretStore(tokenStore);
   const transport: FetchLike = services.transport ?? { fetch: globalThis.fetch, now: () => Date.now() };
   const hub = sseHub(services.store);
@@ -184,6 +208,100 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
     uptime: Math.floor((Date.now() - startedAt) / 1000),
     repos: services.registry.list().map(repository => ({ id: repository.id, lastSyncedAt: repository.lastSyncedAt, watcherState: services.watcherState?.(repository.id) ?? 'stopped' })),
   }));
+
+  // ---------------------------------------------------------------------------
+  // Phase 10b §3.6: automation task API.
+  // ---------------------------------------------------------------------------
+  function parseCronOrThrow(expression: string): void {
+    try { parseCron(expression); }
+    catch { throw new ApiError(400, 'VALIDATION_FAILED', 'Invalid cron expression'); }
+  }
+  function computeNextRunAt(cron: string, enabled: boolean, now: Date): string | null {
+    if (!enabled) return null;
+    return nextRuns(cron, now, 1)[0] ?? null;
+  }
+  function taskOr404(id: string): Task {
+    const task = taskStore.getTask(id);
+    if (!task) throw new ApiError(404, 'TASK_NOT_FOUND', 'Task not found');
+    return task;
+  }
+  function toTaskRun(row: ReturnType<TaskStore['getRun']> & object): TaskRun {
+    return {
+      id: row.id, taskId: row.taskId, trigger: row.trigger, status: row.status,
+      startedAt: row.startedAt, finishedAt: row.finishedAt, exitCode: row.exitCode,
+      commitHash: row.commitHash, error: row.error, logTail: readLogTail(row.logPath),
+    };
+  }
+
+  app.get('/api/tasks', async request => {
+    const query = z.object({ repoId: idSchema.optional() }).parse(request.query);
+    return taskStore.listTasks(query.repoId);
+  });
+  app.post('/api/tasks', async (request, reply) => {
+    const body = CreateTaskBodySchema.parse(request.body);
+    parseCronOrThrow(body.cron);
+    const repository = services.registry.get(body.repoId);
+    if (!repository) throw new ApiError(404, 'REPO_NOT_FOUND', 'Repository not found');
+    if (repository.archived) throw new ApiError(410, 'REPO_ARCHIVED', 'Repository is archived');
+    if (repository.type !== 'local') throw new ApiError(422, 'PATH_NOT_ALLOWED', 'Not a local repository');
+    const now = new Date();
+    const timestamp = now.toISOString();
+    const task: Task = {
+      id: randomUUID(), name: body.name, repoId: body.repoId, agent: body.agent,
+      prompt: body.prompt, cron: body.cron, templateId: body.templateId ?? null,
+      enabled: body.enabled ?? true, createdAt: timestamp, updatedAt: timestamp,
+      nextRunAt: computeNextRunAt(body.cron, body.enabled ?? true, now),
+    };
+    taskStore.insertTask(task);
+    return reply.code(201).send(task);
+  });
+  app.patch('/api/tasks/:id', async request => {
+    const task = taskOr404((request.params as { id: string }).id);
+    const body = UpdateTaskBodySchema.parse(request.body);
+    if (body.cron !== undefined) parseCronOrThrow(body.cron);
+    const now = new Date();
+    const next: Task = { ...task, ...body, updatedAt: now.toISOString() };
+    // Recompute nextRunAt only when cron or enabled actually changed.
+    const cronChanged = body.cron !== undefined && body.cron !== task.cron;
+    const enabledChanged = body.enabled !== undefined && body.enabled !== task.enabled;
+    if (cronChanged || enabledChanged) {
+      next.nextRunAt = computeNextRunAt(next.cron, next.enabled, now);
+    }
+    taskStore.updateTask(next);
+    return next;
+  });
+  app.delete('/api/tasks/:id', async (request, reply) => {
+    const task = taskOr404((request.params as { id: string }).id);
+    // §3.5 delete-while-running: kill → mark failed TASK_DELETED + emit → delete rows.
+    taskRunner.cancelForDelete(task);
+    taskStore.deleteTask(task.id);
+    return reply.code(204).send();
+  });
+  app.post('/api/tasks/:id/run', async (request, reply) => {
+    const task = taskOr404((request.params as { id: string }).id);
+    if (taskRunner.isRunning(task.id)) throw new ApiError(409, 'TASK_RUNNING', 'Task is already running');
+    const repository = services.registry.get(task.repoId);
+    if (repository?.archived) throw new ApiError(410, 'REPO_ARCHIVED', 'Repository is archived');
+    if (!repository) throw new ApiError(404, 'REPO_NOT_FOUND', 'Repository not found');
+    if (repository.type !== 'local' || !repository.path) throw new ApiError(422, 'PATH_NOT_ALLOWED', 'Not a local repository');
+    const runId = taskRunner.startRun(task, 'manual');
+    return reply.code(202).send({ runId });
+  });
+  app.get('/api/tasks/:id/runs', async request => {
+    const task = taskOr404((request.params as { id: string }).id);
+    const query = z.object({ limit: z.coerce.number().int().min(1).max(100).default(20) }).parse(request.query);
+    return taskStore.listRuns(task.id, query.limit).map(row => toTaskRun(row));
+  });
+  app.get('/api/tasks/templates', async () => listTemplates());
+  app.get('/api/tasks/agents', async () => listAgents());
+  app.get('/api/tasks/cron/preview', async request => {
+    const query = z.object({
+      cron: z.string().min(1),
+      count: z.coerce.number().int().min(1).max(10).default(3),
+    }).parse(request.query);
+    parseCronOrThrow(query.cron);
+    return { next: nextRuns(query.cron, new Date(), query.count) };
+  });
 
   // Phase 7 webhook intake: encapsulated scope (raw buffer parser + 1MB limit
   // live only here), Host/Origin exempt via security.ts, secret management.

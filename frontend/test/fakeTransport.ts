@@ -8,6 +8,10 @@ import type {
   MirrorInfo,
   Repository,
   StatusResponse,
+  Task,
+  TaskAgentInfo,
+  TaskRun,
+  TaskTemplate,
   WebhookConfig,
 } from '../src/types';
 import {
@@ -40,6 +44,11 @@ export interface FakeTransportOptions {
   webhookConfig?: Partial<WebhookConfig>;
   mirrorStatus?: Partial<MirrorInfo>;
   starred?: boolean | null;
+  tasks?: Task[];
+  taskRuns?: Record<string, TaskRun[]>;
+  taskTemplates?: TaskTemplate[];
+  taskAgents?: TaskAgentInfo[];
+  taskCreateError?: CloudReposErrorOption;
 }
 
 export interface FakeTransport extends Transport {
@@ -48,6 +57,7 @@ export interface FakeTransport extends Transport {
   events: Event[];
   files: FileEntry[];
   credentials: CloudCredentialMeta[];
+  tasks: Task[];
 }
 
 const ALLOWED_CLOUD_HOSTS = ['github.com', 'www.github.com', 'gitlab.com', 'www.gitlab.com'];
@@ -103,8 +113,128 @@ function parseBody(init?: RequestInit): Record<string, any> {
   }
 }
 
+function parseCronField(field: string, min: number, max: number): number[] | null {
+  const values = new Set<number>();
+  for (const part of field.split(',')) {
+    const slash = part.split('/');
+    if (slash.length > 2) return null;
+    let step = 1;
+    let rangePart = part;
+    if (slash.length === 2) {
+      if (!/^\d+$/.test(slash[1]) || Number(slash[1]) <= 0) return null;
+      step = Number(slash[1]);
+      rangePart = slash[0];
+    }
+    let start: number;
+    let end: number;
+    if (rangePart === '*') {
+      if (slash.length === 2) {
+        start = min;
+        end = max;
+      } else {
+        for (let value = min; value <= max; value += 1) values.add(value);
+        continue;
+      }
+    } else if (/^\d+$/.test(rangePart)) {
+      start = Number(rangePart);
+      end = slash.length === 2 ? max : start;
+    } else {
+      const dash = rangePart.split('-');
+      if (dash.length !== 2 || !/^\d+$/.test(dash[0]) || !/^\d+$/.test(dash[1])) return null;
+      start = Number(dash[0]);
+      end = Number(dash[1]);
+    }
+    if (start < min || end > max || start > end) return null;
+    for (let value = start; value <= end; value += step) values.add(value);
+  }
+  return values.size > 0 ? [...values].sort((a, b) => a - b) : null;
+}
+
+function parseFakeCron(cron: string): {
+  minutes: number[];
+  hours: number[];
+  days: number[];
+  months: number[];
+  weekdays: number[];
+  domRestricted: boolean;
+  dowRestricted: boolean;
+} | null {
+  const fields = cron.trim().split(/\s+/);
+  if (fields.length !== 5) return null;
+  const [minute, hour, dom, month, dow] = fields;
+  const minutes = parseCronField(minute, 0, 59);
+  const hours = parseCronField(hour, 0, 23);
+  const days = parseCronField(dom, 1, 31);
+  const months = parseCronField(month, 1, 12);
+  const weekdays = parseCronField(dow, 0, 7);
+  if (!minutes || !hours || !days || !months || !weekdays) return null;
+  return {
+    minutes,
+    hours,
+    days,
+    months,
+    weekdays: [...new Set(weekdays.map((value) => value % 7))].sort((a, b) => a - b),
+    domRestricted: !/^\*$/.test(dom) && !dom.startsWith('*/'),
+    dowRestricted: !/^\*$/.test(dow) && !dow.startsWith('*/'),
+  };
+}
+
+/** 7 天窗口内求接下来 count 次执行时间（UTC ISO），供前端 cron 预览单测使用。 */
+function nextFakeRuns(cron: string, after: Date, count: number): string[] {
+  const parsed = parseFakeCron(cron);
+  if (!parsed) return [];
+  const result: string[] = [];
+  const current = new Date(Math.floor(after.getTime() / 60000) * 60000 + 60000);
+  for (let i = 0; i < 7 * 24 * 60 && result.length < count; i += 1) {
+    const minute = current.getMinutes();
+    const hour = current.getHours();
+    const day = current.getDate();
+    const month = current.getMonth() + 1;
+    const weekday = current.getDay();
+    if (
+      parsed.minutes.includes(minute) &&
+      parsed.hours.includes(hour) &&
+      parsed.months.includes(month)
+    ) {
+      const domMatch = parsed.days.includes(day);
+      const dowMatch = parsed.weekdays.includes(weekday);
+      const dayMatch =
+        parsed.domRestricted && parsed.dowRestricted
+          ? domMatch || dowMatch
+          : parsed.domRestricted
+            ? domMatch
+            : parsed.dowRestricted
+              ? dowMatch
+              : true;
+      if (dayMatch) result.push(current.toISOString());
+    }
+    current.setMinutes(current.getMinutes() + 1);
+  }
+  return result;
+}
+
+const DEFAULT_TASK_TEMPLATES: TaskTemplate[] = [
+  {
+    id: 'ai-news',
+    name: '每日 AI 资讯',
+    description: '每天让智能体抓取最新 AI 资讯，写入 news/YYYY-MM-DD.md',
+    prompt:
+      '你是 AI 资讯编辑。请联网搜索今天（{{date}}）最新的 AI 行业资讯（至少 5 条），把结果写入当前仓库的 news/{{date}}.md 文件（目录不存在则创建）。',
+    suggestedCron: '0 8 * * *',
+    defaultAgent: 'pi',
+  },
+];
+
+const DEFAULT_TASK_AGENTS: TaskAgentInfo[] = [
+  { id: 'pi', label: 'pi', available: true },
+  { id: 'codebuddy', label: 'CodeBuddy', available: true },
+  { id: 'codex', label: 'Codex', available: true },
+  { id: 'claude', label: 'Claude', available: false },
+  { id: 'opencode', label: 'OpenCode', available: true },
+];
+
 /**
- * 测试用 fake transport：内存状态 + 与后端 Phase 2/4 契约一致的路由/错误码，
+ * 测试用 fake transport：内存状态 + 与后端 Phase 2/4/10b 契约一致的路由/错误码，
  * 不启动真实 server、不发起网络请求。/api/cloud/repos 需平台凭据，否则 404 CREDENTIAL_NOT_FOUND。
  */
 export function createFakeTransport(options: FakeTransportOptions = {}): FakeTransport {
@@ -122,6 +252,12 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
   let repoCounter = 0;
   let credentialCounter = 0;
   let webhookSecretCounter = 0;
+  let taskCounter = 0;
+  let runCounter = 0;
+  const tasks: Task[] = [...(options.tasks ?? [])];
+  const runs: Record<string, TaskRun[]> = { ...(options.taskRuns ?? {}) };
+  const taskTemplates = [...(options.taskTemplates ?? DEFAULT_TASK_TEMPLATES)];
+  const taskAgents = [...(options.taskAgents ?? DEFAULT_TASK_AGENTS)];
   const webhookConfig: WebhookConfig = {
     secretConfigured: options.webhookConfig?.secretConfigured ?? false,
     githubUrl:
@@ -136,6 +272,10 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
     `90000000-0000-4000-8000-${String(++repoCounter).padStart(12, '0')}`;
   const nextCredentialId = () =>
     `70000000-0000-4000-8000-${String(++credentialCounter).padStart(12, '0')}`;
+  const nextTaskId = () =>
+    `80000000-0000-4000-8000-${String(++taskCounter).padStart(12, '0')}`;
+  const nextRunId = () =>
+    `81000000-0000-4000-8000-${String(++runCounter).padStart(12, '0')}`;
 
   const findRepo = (id: string) => repos.find((repo) => repo.id === id);
 
@@ -523,6 +663,104 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
       }
     }
 
+    if (segments[0] === 'api' && segments[1] === 'tasks') {
+      if (segments.length === 3 && segments[2] === 'templates' && httpMethod === 'GET') {
+        return jsonResponse(200, taskTemplates);
+      }
+      if (segments.length === 3 && segments[2] === 'agents' && httpMethod === 'GET') {
+        return jsonResponse(200, taskAgents);
+      }
+      if (segments.length === 4 && segments[2] === 'cron' && segments[3] === 'preview' && httpMethod === 'GET') {
+        const cron = url.searchParams.get('cron') ?? '';
+        const count = Math.min(10, Math.max(1, Number(url.searchParams.get('count') ?? '3') || 3));
+        if (!parseFakeCron(cron)) {
+          return errorResponse(400, 'VALIDATION_FAILED', 'Invalid cron expression');
+        }
+        return jsonResponse(200, { next: nextFakeRuns(cron, new Date(), count) });
+      }
+      if (segments.length === 2 && httpMethod === 'GET') {
+        const repoFilter = url.searchParams.get('repoId');
+        return jsonResponse(200, repoFilter ? tasks.filter((task) => task.repoId === repoFilter) : tasks);
+      }
+      if (segments.length === 2 && httpMethod === 'POST') {
+        if (options.taskCreateError) {
+          const { status, code, message, details } = options.taskCreateError;
+          return errorResponse(status, code, message ?? code, details);
+        }
+        const repo = findRepo(typeof body.repoId === 'string' ? body.repoId : '');
+        if (!repo) return errorResponse(404, 'REPO_NOT_FOUND', 'Repository not found');
+        if (repo.archived) return errorResponse(410, 'REPO_ARCHIVED', 'Repository is archived');
+        if (repo.type !== 'local') return errorResponse(422, 'PATH_NOT_ALLOWED', 'Not a local repository');
+        if (
+          typeof body.name !== 'string' || !body.name.trim() ||
+          typeof body.prompt !== 'string' || !body.prompt.trim() ||
+          typeof body.cron !== 'string' || !parseFakeCron(body.cron) ||
+          !taskAgents.some((item) => item.id === body.agent)
+        ) {
+          return errorResponse(400, 'VALIDATION_FAILED', 'Invalid task body');
+        }
+        const now = new Date().toISOString();
+        const enabled = body.enabled !== false;
+        const task: Task = {
+          id: nextTaskId(),
+          name: body.name,
+          repoId: repo.id,
+          agent: body.agent,
+          prompt: body.prompt,
+          cron: body.cron,
+          templateId: typeof body.templateId === 'string' ? body.templateId : null,
+          enabled,
+          createdAt: now,
+          updatedAt: now,
+          nextRunAt: enabled ? nextFakeRuns(body.cron, new Date(), 1)[0] ?? null : null,
+        };
+        tasks.push(task);
+        runs[task.id] = [];
+        return jsonResponse(201, task);
+      }
+      const taskId = segments[2];
+      const task = tasks.find((item) => item.id === taskId);
+      if (!task) return errorResponse(404, 'REPO_NOT_FOUND', 'Task not found');
+      if (segments.length === 3 && httpMethod === 'PATCH') {
+        Object.assign(task, body, { updatedAt: new Date().toISOString() });
+        if (body.cron !== undefined || body.enabled !== undefined) {
+          task.nextRunAt = task.enabled ? nextFakeRuns(task.cron, new Date(), 1)[0] ?? null : null;
+        }
+        return jsonResponse(200, task);
+      }
+      if (segments.length === 3 && httpMethod === 'DELETE') {
+        const index = tasks.findIndex((item) => item.id === taskId);
+        if (index !== -1) tasks.splice(index, 1);
+        delete runs[taskId];
+        return noContent();
+      }
+      if (segments.length === 4 && segments[3] === 'runs' && httpMethod === 'GET') {
+        const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') ?? '20') || 20));
+        const list = [...(runs[taskId] ?? [])].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+        return jsonResponse(200, list.slice(0, limit));
+      }
+      if (segments.length === 4 && segments[3] === 'run' && httpMethod === 'POST') {
+        if ((runs[taskId] ?? []).some((run) => run.status === 'running')) {
+          return errorResponse(409, 'TASK_RUNNING', 'Task is already running');
+        }
+        const now = new Date().toISOString();
+        const run: TaskRun = {
+          id: nextRunId(),
+          taskId,
+          trigger: 'manual',
+          status: 'running',
+          startedAt: now,
+          finishedAt: null,
+          exitCode: null,
+          commitHash: null,
+          error: null,
+          logTail: '',
+        };
+        runs[taskId] = [run, ...(runs[taskId] ?? [])];
+        return jsonResponse(202, { runId: run.id });
+      }
+    }
+
     return errorResponse(404, 'NOT_FOUND', `Unmatched fake route: ${httpMethod} ${url.pathname}`);
   }) as FakeTransport;
 
@@ -531,5 +769,6 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
   transport.events = events;
   transport.files = files;
   transport.credentials = credentials;
+  transport.tasks = tasks;
   return transport;
 }

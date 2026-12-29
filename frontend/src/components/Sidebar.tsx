@@ -1,6 +1,7 @@
 import { Link, NavLink } from 'react-router-dom';
 import {
   BookOpen,
+  Clock,
   FolderGit2,
   LayoutDashboard,
   PanelLeftClose,
@@ -44,6 +45,14 @@ export function Sidebar() {
         >
           <FolderGit2 aria-hidden="true" size={18} />
           {collapsed ? null : <span>仓库管理</span>}
+        </NavLink>
+        <NavLink
+          to="/tasks"
+          aria-label="自动化任务"
+          className={({ isActive }) => `${styles.link} ${isActive ? styles.active : ''}`}
+        >
+          <Clock aria-hidden="true" size={18} />
+          {collapsed ? null : <span>自动化任务</span>}
         </NavLink>
         <NavLink
           to="/manual"

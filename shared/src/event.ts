@@ -5,8 +5,8 @@ const sha = z.string().regex(/^[0-9a-f]{40}$/, 'expected a full commit SHA');
 export const FileActionSchema = z.enum(['add', 'modify', 'delete', 'rename']);
 export const GitActionSchema = z.enum(['commit', 'push', 'pull', 'fetch', 'merge', 'branch', 'tag']);
 export const CloudActionSchema = z.enum(['cloud_push', 'pr_open', 'pr_merge', 'pr_close', 'issue_open', 'issue_close']);
-export const EventCategorySchema = z.enum(['file', 'git', 'cloud']);
-export const EventSourceSchema = z.enum(['local-fs', 'local-git', 'github', 'gitlab']);
+export const EventCategorySchema = z.enum(['file', 'git', 'cloud', 'task']);
+export const EventSourceSchema = z.enum(['local-fs', 'local-git', 'github', 'gitlab', 'task-scheduler']);
 
 export const EventDetailSchema = z.discriminatedUnion('action', [
   z.object({ action: z.enum(['add', 'modify', 'delete']), sizeBytes: z.number().int().nonnegative().nullable(), isBinary: z.boolean() }),
@@ -18,6 +18,13 @@ export const EventDetailSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('cloud_push'), ref: z.string(), beforeHash: z.string(), afterHash: z.string(), commitCount: z.number().int().nonnegative(), pusher: z.string() }),
   z.object({ action: z.enum(['pr_open', 'pr_merge', 'pr_close']), number: z.number().int().positive(), title: z.string(), author: z.string(), url: z.string().url() }),
   z.object({ action: z.enum(['issue_open', 'issue_close']), number: z.number().int().positive(), title: z.string(), author: z.string(), url: z.string().url() }),
+  z.object({
+    action: z.literal('task_run'),
+    taskId: z.string().uuid(), taskName: z.string(),
+    runId: z.string().uuid(),
+    status: z.enum(['success', 'failed', 'timeout', 'skipped']),
+    commitHash: sha.nullable(), exitCode: z.number().int().nullable(),
+  }),
 ]);
 
 export const EventSchema = z.object({
@@ -26,7 +33,7 @@ export const EventSchema = z.object({
   seq: z.number().int().positive(),
   timestamp: z.string().datetime(),
   category: EventCategorySchema,
-  action: z.enum(['add', 'modify', 'delete', 'rename', 'commit', 'push', 'pull', 'fetch', 'merge', 'branch', 'tag', 'cloud_push', 'pr_open', 'pr_merge', 'pr_close', 'issue_open', 'issue_close']),
+  action: z.enum(['add', 'modify', 'delete', 'rename', 'commit', 'push', 'pull', 'fetch', 'merge', 'branch', 'tag', 'cloud_push', 'pr_open', 'pr_merge', 'pr_close', 'issue_open', 'issue_close', 'task_run']),
   filePath: z.string().optional(),
   source: EventSourceSchema,
   detail: EventDetailSchema,

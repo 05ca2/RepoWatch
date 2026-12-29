@@ -33,6 +33,19 @@ export class AppDatabase {
         repo_id TEXT NOT NULL, path TEXT NOT NULL, data TEXT NOT NULL,
         updated_at INTEGER NOT NULL, PRIMARY KEY(repo_id, path)
       );
+      CREATE TABLE IF NOT EXISTS tasks (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, repo_id TEXT NOT NULL, agent TEXT NOT NULL,
+        prompt TEXT NOT NULL, cron TEXT NOT NULL, template_id TEXT,
+        enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+        next_run_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS tasks_repo ON tasks(repo_id);
+      CREATE TABLE IF NOT EXISTS task_runs (
+        id TEXT PRIMARY KEY, task_id TEXT NOT NULL, trigger TEXT NOT NULL, status TEXT NOT NULL,
+        started_at TEXT NOT NULL, finished_at TEXT, exit_code INTEGER, commit_hash TEXT,
+        error TEXT, log_path TEXT NOT NULL, pid INTEGER, pgid INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS task_runs_task ON task_runs(task_id, started_at);
     `);
   }
 

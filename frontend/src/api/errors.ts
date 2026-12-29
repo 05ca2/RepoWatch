@@ -34,6 +34,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   INTERNAL_ERROR: '服务内部错误',
   MIRROR_SYNCING: '镜像同步中，请稍后再试',
   MIRROR_ERROR: '镜像同步失败，文件暂不可用',
+  TASK_RUNNING: '任务正在运行中，请等待完成',
 };
 
 export function errorMessage(error: unknown, fallback = '请求失败'): string {

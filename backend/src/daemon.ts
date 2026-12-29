@@ -13,6 +13,9 @@ import { CloudPoller, type CloudPollerOptions } from './cloud/cloudPoller';
 import { CredentialStore } from './services/credentials';
 import { CloudHttpError, type FetchLike } from './cloud/cloudClient';
 import { MirrorManager } from './mirror/mirrorManager';
+import { TaskStore } from './tasks/taskStore';
+import { TaskRunner } from './tasks/taskRunner';
+import { TaskScheduler } from './tasks/scheduler';
 import { KeychainTokenStore } from './secrets/keychainStore';
 import { FileTokenStore } from './secrets/fileTokenStore';
 import { TokenStore, LazyTokenStore, credentialAccount, WEBHOOK_SECRET_ACCOUNT, migrateTokensToKeychain, migrationWarning } from './secrets/tokenStore';
@@ -274,10 +277,16 @@ export async function runDaemon(root?: string, options: RunDaemonOptions = {}): 
   const paths = ensureControlDirectory(root);
   acquirePidLock(paths.pid);
   const service = new MonitoringService(paths.root);
+  // Phase 10b §3.5: runDaemon owns the task stack lifecycle (start after
+  // listen, stop before service.stop so task events can still be flushed).
+  const taskStore = new TaskStore(service.database);
+  const taskRunner = new TaskRunner({ store: taskStore, events: service.store, registry: service.registry, controlRoot: paths.root });
+  const taskScheduler = new TaskScheduler({ store: taskStore, runner: taskRunner, registry: service.registry, events: service.store });
   let stopping = false;
   const stop = async () => {
     if (stopping) return;
     stopping = true;
+    await taskScheduler.stop();
     await service.stop();
     try { fs.unlinkSync(paths.pid); } catch { /* already gone */ }
   };
@@ -297,6 +306,7 @@ export async function runDaemon(root?: string, options: RunDaemonOptions = {}): 
       store: service.store, registry: service.registry, configFile: paths.config,
       tokenStore: service.tokens, // Phase 9 §3.2: share the store selected by start() migration
       mirrorManager: service.mirrors, // Phase 10a: one shared mirror manager
+      taskStore, taskRunner, taskScheduler, // Phase 10b: daemon-owned task stack
       watcherState: id => service.watcherState(id),
       onRepositoryStart: id => service.startRepository(id),
       onRepositoryStop: id => service.stopRepository(id),
@@ -304,6 +314,7 @@ export async function runDaemon(root?: string, options: RunDaemonOptions = {}): 
       frontendDist: path.resolve(__dirname, '../../frontend/dist'),
     });
     await listenServer(app, options.port ?? 6500);
+    taskScheduler.start(); // after listen: recovers stale runs then ticks
     service.setHttpServer(app);
     const listeningPort = options.port ?? 6500;
     console.log(`repo-watch monitoring and HTTP started (pid ${process.pid}) on 127.0.0.1:${listeningPort}`);
