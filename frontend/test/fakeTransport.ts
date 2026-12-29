@@ -49,6 +49,11 @@ export interface FakeTransportOptions {
   taskTemplates?: TaskTemplate[];
   taskAgents?: TaskAgentInfo[];
   taskCreateError?: CloudReposErrorOption;
+  taskPatchError?: CloudReposErrorOption;
+  agentsError?: CloudReposErrorOption;
+  agentsDelayMs?: number;
+  reposError?: CloudReposErrorOption;
+  statusError?: CloudReposErrorOption;
 }
 
 export interface FakeTransport extends Transport {
@@ -226,11 +231,23 @@ const DEFAULT_TASK_TEMPLATES: TaskTemplate[] = [
 ];
 
 const DEFAULT_TASK_AGENTS: TaskAgentInfo[] = [
-  { id: 'pi', label: 'pi', available: true },
-  { id: 'codebuddy', label: 'CodeBuddy', available: true },
-  { id: 'codex', label: 'Codex', available: true },
-  { id: 'claude', label: 'Claude', available: false },
-  { id: 'opencode', label: 'OpenCode', available: true },
+  { id: 'pi', label: 'pi', binary: 'pi', path: '/usr/local/bin/pi', available: true },
+  {
+    id: 'codebuddy',
+    label: 'CodeBuddy',
+    binary: 'codebuddy',
+    path: '/usr/local/bin/codebuddy',
+    available: true,
+  },
+  { id: 'codex', label: 'Codex', binary: 'codex', path: '/usr/local/bin/codex', available: true },
+  { id: 'claude', label: 'Claude', binary: 'claude', path: null, available: false },
+  {
+    id: 'opencode',
+    label: 'OpenCode',
+    binary: 'opencode',
+    path: '/usr/local/bin/opencode',
+    available: true,
+  },
 ];
 
 /**
@@ -377,6 +394,10 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
 
     if (segments[0] === 'api' && segments[1] === 'repos') {
       if (segments.length === 2 && httpMethod === 'GET') {
+        if (options.reposError) {
+          const { status, code, message, details } = options.reposError;
+          return errorResponse(status, code, message ?? code, details);
+        }
         const includeArchived = url.searchParams.get('includeArchived') === '1';
         return jsonResponse(200, includeArchived ? repos : repos.filter((repo) => !repo.archived));
       }
@@ -581,6 +602,10 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
     }
 
     if (segments[0] === 'api' && segments[1] === 'status' && segments.length === 2 && httpMethod === 'GET') {
+      if (options.statusError) {
+        const { status, code, message, details } = options.statusError;
+        return errorResponse(status, code, message ?? code, details);
+      }
       const status: StatusResponse = {
         uptime: 12345,
         repos: repos
@@ -668,6 +693,13 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
         return jsonResponse(200, taskTemplates);
       }
       if (segments.length === 3 && segments[2] === 'agents' && httpMethod === 'GET') {
+        if (options.agentsDelayMs) {
+          await new Promise((resolve) => setTimeout(resolve, options.agentsDelayMs));
+        }
+        if (options.agentsError) {
+          const { status, code, message, details } = options.agentsError;
+          return errorResponse(status, code, message ?? code, details);
+        }
         return jsonResponse(200, taskAgents);
       }
       if (segments.length === 4 && segments[2] === 'cron' && segments[3] === 'preview' && httpMethod === 'GET') {
@@ -699,6 +731,10 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
         ) {
           return errorResponse(400, 'VALIDATION_FAILED', 'Invalid task body');
         }
+        const createAgent = taskAgents.find((item) => item.id === body.agent);
+        if (!createAgent?.available) {
+          return errorResponse(422, 'AGENT_NOT_FOUND', 'Agent is not available');
+        }
         const now = new Date().toISOString();
         const enabled = body.enabled !== false;
         const task: Task = {
@@ -710,6 +746,7 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
           cron: body.cron,
           templateId: typeof body.templateId === 'string' ? body.templateId : null,
           enabled,
+          archived: false,
           createdAt: now,
           updatedAt: now,
           nextRunAt: enabled ? nextFakeRuns(body.cron, new Date(), 1)[0] ?? null : null,
@@ -720,10 +757,33 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
       }
       const taskId = segments[2];
       const task = tasks.find((item) => item.id === taskId);
-      if (!task) return errorResponse(404, 'REPO_NOT_FOUND', 'Task not found');
+      if (!task) return errorResponse(404, 'TASK_NOT_FOUND', 'Task not found');
       if (segments.length === 3 && httpMethod === 'PATCH') {
+        if (options.taskPatchError) {
+          const { status, code, message, details } = options.taskPatchError;
+          return errorResponse(status, code, message ?? code, details);
+        }
+        if (body.cron !== undefined && !parseFakeCron(body.cron)) {
+          return errorResponse(400, 'VALIDATION_FAILED', 'Invalid cron expression');
+        }
+        if (body.agent !== undefined && body.agent !== task.agent) {
+          const nextAgent = taskAgents.find((item) => item.id === body.agent);
+          if (!nextAgent?.available) {
+            return errorResponse(422, 'AGENT_NOT_FOUND', 'Agent is not available');
+          }
+        }
+        if (body.archived === true && (runs[taskId] ?? []).some((run) => run.status === 'running')) {
+          return errorResponse(409, 'TASK_RUNNING', 'Task is already running');
+        }
+        const previous = { ...task };
         Object.assign(task, body, { updatedAt: new Date().toISOString() });
-        if (body.cron !== undefined || body.enabled !== undefined) {
+        if (task.archived) {
+          task.nextRunAt = null;
+        } else if (
+          previous.archived ||
+          task.cron !== previous.cron ||
+          task.enabled !== previous.enabled
+        ) {
           task.nextRunAt = task.enabled ? nextFakeRuns(task.cron, new Date(), 1)[0] ?? null : null;
         }
         return jsonResponse(200, task);
@@ -740,8 +800,15 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
         return jsonResponse(200, list.slice(0, limit));
       }
       if (segments.length === 4 && segments[3] === 'run' && httpMethod === 'POST') {
+        if (task.archived) {
+          return errorResponse(410, 'TASK_ARCHIVED', 'Task is archived');
+        }
         if ((runs[taskId] ?? []).some((run) => run.status === 'running')) {
           return errorResponse(409, 'TASK_RUNNING', 'Task is already running');
+        }
+        const runAgent = taskAgents.find((item) => item.id === task.agent);
+        if (!runAgent?.available) {
+          return errorResponse(422, 'AGENT_NOT_FOUND', 'Agent is not available');
         }
         const now = new Date().toISOString();
         const run: TaskRun = {

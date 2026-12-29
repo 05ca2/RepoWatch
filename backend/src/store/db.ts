@@ -36,7 +36,8 @@ export class AppDatabase {
       CREATE TABLE IF NOT EXISTS tasks (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, repo_id TEXT NOT NULL, agent TEXT NOT NULL,
         prompt TEXT NOT NULL, cron TEXT NOT NULL, template_id TEXT,
-        enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1, archived INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
         next_run_at TEXT
       );
       CREATE INDEX IF NOT EXISTS tasks_repo ON tasks(repo_id);
@@ -47,6 +48,11 @@ export class AppDatabase {
       );
       CREATE INDEX IF NOT EXISTS task_runs_task ON task_runs(task_id, started_at);
     `);
+    // Phase 10c §3.2: idempotent migration for 10b databases (no archived column).
+    const taskColumns = this.db.pragma('table_info(tasks)') as { name: string }[];
+    if (!taskColumns.some(column => column.name === 'archived')) {
+      this.db.exec('ALTER TABLE tasks ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
+    }
   }
 
   close(): void { this.db.close(); }

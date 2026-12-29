@@ -2,8 +2,10 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { SettingsProvider } from './settings/SettingsContext';
 import { ThemeProvider } from './theme/ThemeProvider';
+import { Agents } from './pages/Agents';
 import { Dashboard } from './pages/Dashboard';
 import { Manual } from './pages/Manual';
+import { RepoCatalog } from './pages/RepoCatalog';
 import { RepoDetail } from './pages/RepoDetail';
 import { ReposManage } from './pages/ReposManage';
 import { Tasks } from './pages/Tasks';
@@ -15,9 +17,13 @@ export function AppRoutes() {
         <Routes>
           <Route element={<Layout />}>
             <Route path="/" element={<Dashboard />} />
+            <Route path="/repos" element={<RepoCatalog />} />
             <Route path="/repos/:id" element={<RepoDetail />} />
             <Route path="/manage" element={<ReposManage />} />
-            <Route path="/tasks" element={<Tasks />} />
+            <Route path="/automation/console" element={<Tasks />} />
+            <Route path="/automation/agents" element={<Agents />} />
+            <Route path="/automation" element={<Navigate to="/automation/console" replace />} />
+            <Route path="/tasks" element={<Navigate to="/automation/console" replace />} />
             <Route path="/manual" element={<Manual />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

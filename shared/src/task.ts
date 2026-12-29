@@ -20,6 +20,7 @@ export const TaskSchema = z.object({
   cron: z.string().min(1).max(100),
   templateId: z.string().nullable(),
   enabled: z.boolean(),
+  archived: z.boolean(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
   nextRunAt: z.string().datetime().nullable(),
@@ -53,6 +54,8 @@ export type TaskTemplate = z.infer<typeof TaskTemplateSchema>;
 export const TaskAgentInfoSchema = z.object({
   id: AgentIdSchema,
   label: z.string(),
+  binary: z.string(),
+  path: z.string().nullable(),
   available: z.boolean(),
 });
 export type TaskAgentInfo = z.infer<typeof TaskAgentInfoSchema>;
@@ -74,5 +77,6 @@ export const UpdateTaskBodySchema = z.object({
   prompt: z.string().min(1).max(10000).optional(),
   cron: z.string().min(1).max(100).optional(),
   enabled: z.boolean().optional(),
+  archived: z.boolean().optional(),
 }).refine(value => Object.keys(value).length > 0, { message: 'At least one field is required' });
 export type UpdateTaskBody = z.infer<typeof UpdateTaskBodySchema>;

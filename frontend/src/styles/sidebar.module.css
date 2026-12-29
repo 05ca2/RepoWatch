@@ -82,6 +82,63 @@
   color: var(--accent);
 }
 
+.groupHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+  font-size: 14px;
+  text-align: left;
+}
+
+.groupHeader:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.chevron {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.subnav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: var(--space-4);
+}
+
+.collapsed .subnav {
+  padding-left: 0;
+  align-items: center;
+}
+
+.subLink {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.collapsed .subLink {
+  justify-content: center;
+  padding: 8px;
+}
+
+.subLink:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+  text-decoration: none;
+}
+
 .collapseButton {
   display: inline-flex;
   align-items: center;

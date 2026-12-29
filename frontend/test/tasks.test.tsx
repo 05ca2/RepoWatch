@@ -7,12 +7,13 @@ import { AppRoutes } from '../src/App';
 import { EventList } from '../src/components/EventList';
 import { RepoDetail } from '../src/pages/RepoDetail';
 import { Tasks } from '../src/pages/Tasks';
-import type { Event, Task, TaskRun } from '../src/types';
+import type { Event, Task, TaskAgentInfo, TaskRun, TaskTemplate } from '../src/types';
 import { createFakeTransport } from './fakeTransport';
 import { FIXTURE_EVENTS, REPO_ID_1 } from './fixtures';
 
 const TASK_ID_1 = '80000000-0000-4000-8000-000000000001';
 const TASK_ID_2 = '80000000-0000-4000-8000-000000000002';
+const TASK_ID_3 = '80000000-0000-4000-8000-000000000003';
 const RUN_ID_1 = '81000000-0000-4000-8000-000000000001';
 const RUN_ID_2 = '81000000-0000-4000-8000-000000000002';
 const HASH_A = 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0';
@@ -27,6 +28,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     cron: '0 8 * * *',
     templateId: 'ai-news',
     enabled: true,
+    archived: false,
     createdAt: '2026-12-24T08:00:00.000Z',
     updatedAt: '2026-12-24T08:00:00.000Z',
     nextRunAt: '2026-12-30T08:00:00.000Z',
@@ -71,41 +73,43 @@ const TASK_EVENT: Event = {
 
 function renderTasks(transport = createFakeTransport()) {
   const client = createClient(transport);
-  render(
-    <MemoryRouter initialEntries={['/tasks']}>
+  const view = render(
+    <MemoryRouter initialEntries={['/automation/console']}>
       <Routes>
-        <Route path="/tasks" element={<Tasks client={client} />} />
+        <Route path="/automation/console" element={<Tasks client={client} />} />
       </Routes>
     </MemoryRouter>,
   );
-  return { client, transport };
+  return { client, transport, view };
 }
 
-describe('Tasks / Phase 10b 轨道 B', () => {
+describe('Tasks / Phase 10b + 10c 总控制台', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it('registers /tasks route and sidebar link with Clock icon (including collapsed state)', async () => {
+  it('registers /automation/console route and sidebar group links (including collapsed state)', async () => {
     const transport = createFakeTransport();
     vi.stubGlobal('fetch', vi.fn(transport));
     render(
-      <MemoryRouter initialEntries={['/tasks']}>
+      <MemoryRouter initialEntries={['/automation/console']}>
         <AppRoutes />
       </MemoryRouter>,
     );
 
-    expect(await screen.findByRole('heading', { name: '自动化任务' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '总控制台' })).toBeInTheDocument();
     expect(screen.getByTestId('tasks-page')).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: '主导航' });
-    const link = screen.getByRole('link', { name: '自动化任务' });
+    const link = screen.getByRole('link', { name: '总控制台' });
     expect(link).toHaveAttribute('aria-current', 'page');
-    expect(link.querySelector('svg.lucide-clock')).not.toBeNull();
-    expect(within(nav).getByText('自动化任务')).toBeInTheDocument();
+    expect(link.querySelector('svg.lucide-gauge')).not.toBeNull();
+    expect(within(nav).getByText('总控制台')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '自动化任务' })).not.toBeInTheDocument();
 
     await userEvent.setup().click(screen.getByRole('button', { name: '折叠侧边栏' }));
-    expect(within(nav).queryByText('自动化任务')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '自动化任务' })).toBeInTheDocument();
+    expect(within(nav).queryByText('总控制台')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '总控制台' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: '智能体面板' })).toBeInTheDocument();
   });
 
   it('renders task cards with repo, agent, cron text, next run and last run status', async () => {
@@ -129,6 +133,8 @@ describe('Tasks / Phase 10b 轨道 B', () => {
     renderTasks(transport);
 
     const card1 = await screen.findByTestId(`task-card-${TASK_ID_1}`);
+    expect(card1).toHaveAttribute('data-state', 'active');
+    expect(within(card1).getByTestId(`task-state-badge-${TASK_ID_1}`)).toHaveTextContent('已激活');
     expect(within(card1).getByText('每日 AI 资讯')).toBeInTheDocument();
     expect(within(card1).getByText('目标仓库：repo-watch')).toBeInTheDocument();
     expect(within(card1).getByText('智能体：pi')).toBeInTheDocument();
@@ -137,6 +143,8 @@ describe('Tasks / Phase 10b 轨道 B', () => {
     expect(within(card1).getByTestId(`task-last-run-${TASK_ID_1}`)).toHaveTextContent('上次运行状态：成功');
 
     const card2 = screen.getByTestId(`task-card-${TASK_ID_2}`);
+    expect(card2).toHaveAttribute('data-state', 'inactive');
+    expect(within(card2).getByTestId(`task-state-badge-${TASK_ID_2}`)).toHaveTextContent('未激活');
     expect(within(card2).getByText('智能体：Codex')).toBeInTheDocument();
     expect(within(card2).getByText('周期：每小时整点')).toBeInTheDocument();
     expect(within(card2).getByTestId(`task-next-run-${TASK_ID_2}`)).toHaveTextContent('已禁用');
@@ -150,10 +158,10 @@ describe('Tasks / Phase 10b 轨道 B', () => {
 
     await user.click(await screen.findByRole('button', { name: '新建任务' }));
     expect(screen.getByTestId('task-form')).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('智能体'), 'claude');
+    expect(screen.getByLabelText('智能体')).toHaveValue('pi');
+    await user.selectOptions(screen.getByLabelText('智能体'), 'codex');
     await user.selectOptions(screen.getByLabelText('模板'), 'ai-news');
 
-    expect(screen.getByLabelText('任务名称')).toHaveValue('');
     expect(screen.getByLabelText('智能体')).toHaveValue('pi');
     expect(screen.getByLabelText('Cron 表达式')).toHaveValue('0 8 * * *');
     expect((screen.getByLabelText('Prompt') as HTMLTextAreaElement).value).toContain('AI 资讯编辑');
@@ -215,32 +223,34 @@ describe('Tasks / Phase 10b 轨道 B', () => {
     expect(screen.queryByTestId('cron-error')).not.toBeInTheDocument();
   });
 
-  it('warns when an unavailable agent is selected and maps submit errors', async () => {
+  it('keeps an unavailable current agent on edit with warning and allows same-value save', async () => {
     const user = userEvent.setup();
     const transport = createFakeTransport({
-      taskCreateError: { status: 409, code: 'REPO_ALREADY_EXISTS', message: 'duplicate' },
+      tasks: [makeTask({ agent: 'claude', enabled: false })],
     });
     renderTasks(transport);
 
-    await user.click(await screen.findByRole('button', { name: '新建任务' }));
-    await user.selectOptions(screen.getByLabelText('智能体'), 'claude');
-    expect(screen.getByTestId('agent-not-installed')).toHaveTextContent('未安装');
+    await user.click(await screen.findByTestId(`task-runs-${TASK_ID_1}`));
+    expect(screen.queryByTestId('task-form')).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId(`task-edit-${TASK_ID_1}`));
     expect(screen.getByTestId('agent-not-installed')).toHaveTextContent('AGENT_NOT_FOUND');
     expect(screen.getByLabelText('智能体')).toHaveValue('claude');
-
-    await user.selectOptions(screen.getByLabelText('智能体'), 'pi');
-    expect(screen.queryByTestId('agent-not-installed')).not.toBeInTheDocument();
-
-    await user.type(screen.getByLabelText('任务名称'), '报错任务');
-    await user.type(screen.getByLabelText('Prompt'), '执行巡检');
+    const options = within(screen.getByLabelText('智能体')).getAllByRole('option');
+    expect(options.map((option) => option.getAttribute('value'))).toEqual([
+      'claude', 'pi', 'codebuddy', 'codex', 'opencode',
+    ]);
+    expect(screen.getByText('Claude（未安装）')).toBeInTheDocument();
     await screen.findByTestId('cron-preview');
-    await user.click(screen.getByRole('button', { name: '创建任务' }));
-    await waitFor(() =>
-      expect(
-        transport.calls.some((call) => call.method === 'POST' && call.path === '/api/tasks'),
-      ).toBe(true),
-    );
-    expect(await screen.findByTestId('task-form-error')).toHaveTextContent('已监控');
+
+    await user.click(screen.getByRole('button', { name: '保存修改' }));
+    await waitFor(() => {
+      const patch = transport.calls.find(
+        (call) => call.method === 'PATCH' && call.path === `/api/tasks/${TASK_ID_1}`,
+      );
+      expect(patch?.body).toMatchObject({ agent: 'claude' });
+    });
+    expect(screen.queryByTestId('task-form')).not.toBeInTheDocument();
   });
 
   it('toggles enabled via PATCH enabled', async () => {
@@ -265,7 +275,7 @@ describe('Tasks / Phase 10b 轨道 B', () => {
   it('triggers immediate run and disables button while a run is running', async () => {
     const user = userEvent.setup();
     const transport = createFakeTransport({ tasks: [makeTask()] });
-    renderTasks(transport);
+    const first = renderTasks(transport);
 
     const runButton = await screen.findByTestId(`task-run-${TASK_ID_1}`);
     await user.click(runButton);
@@ -280,8 +290,9 @@ describe('Tasks / Phase 10b 轨道 B', () => {
     expect(await screen.findByTestId('task-runs-panel')).toBeInTheDocument();
     expect(screen.getByTestId('task-runs-panel')).toHaveTextContent('运行中');
     expect(screen.getByTestId(`task-run-${TASK_ID_1}`)).toBeDisabled();
+    expect(screen.getByTestId(`task-archive-${TASK_ID_1}`)).toBeDisabled();
+    first.view.unmount();
 
-    // 409 TASK_RUNNING 场景：已有 running run 时禁用按钮
     const busyTransport = createFakeTransport({
       tasks: [makeTask()],
       taskRuns: {
@@ -290,6 +301,7 @@ describe('Tasks / Phase 10b 轨道 B', () => {
     });
     renderTasks(busyTransport);
     expect(await screen.findByTestId(`task-run-${TASK_ID_1}`)).toBeDisabled();
+    expect(screen.getByTestId(`task-archive-${TASK_ID_1}`)).toBeDisabled();
     expect(
       busyTransport.calls.some(
         (call) => call.method === 'POST' && call.path === `/api/tasks/${TASK_ID_1}/run`,
@@ -408,5 +420,191 @@ describe('Tasks / Phase 10b 轨道 B', () => {
       ).toBe(true),
     );
     expect(await screen.findByTestId(`event-${TASK_EVENT.id}`)).toHaveTextContent('任务：每日 AI 资讯');
+  });
+
+  it('shows three-state statistics and filters task cards by state', async () => {
+    const user = userEvent.setup();
+    const transport = createFakeTransport({
+      tasks: [
+        makeTask(),
+        makeTask({ id: TASK_ID_2, enabled: false }),
+        makeTask({ id: TASK_ID_3, archived: true, nextRunAt: null }),
+      ],
+    });
+    renderTasks(transport);
+
+    expect(await screen.findByTestId('console-stat-active')).toHaveTextContent('1');
+    expect(screen.getByTestId('console-stat-inactive')).toHaveTextContent('1');
+    expect(screen.getByTestId('console-stat-archived')).toHaveTextContent('1');
+    expect(screen.getByTestId('task-filter-all')).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByTestId('task-filter-archived'));
+    expect(screen.getByTestId('task-filter-archived')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId(`task-card-${TASK_ID_3}`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`task-card-${TASK_ID_1}`)).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('task-filter-active'));
+    expect(screen.getByTestId(`task-card-${TASK_ID_1}`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`task-card-${TASK_ID_3}`)).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('task-filter-inactive'));
+    expect(screen.getByTestId(`task-card-${TASK_ID_2}`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`task-card-${TASK_ID_1}`)).not.toBeInTheDocument();
+  });
+
+  it('archives a task via PATCH archived:true and switches card to read-only archived actions', async () => {
+    const user = userEvent.setup();
+    const transport = createFakeTransport({ tasks: [makeTask()] });
+    renderTasks(transport);
+
+    await user.click(await screen.findByTestId(`task-archive-${TASK_ID_1}`));
+    await waitFor(() => {
+      const patch = transport.calls.find(
+        (call) => call.method === 'PATCH' && call.path === `/api/tasks/${TASK_ID_1}`,
+      );
+      expect(patch?.body).toEqual({ archived: true });
+    });
+
+    const card = screen.getByTestId(`task-card-${TASK_ID_1}`);
+    expect(card).toHaveAttribute('data-state', 'archived');
+    expect(within(card).getByTestId(`task-state-badge-${TASK_ID_1}`)).toHaveTextContent('已归档');
+    expect(within(card).getByTestId(`task-next-run-${TASK_ID_1}`)).toHaveTextContent('已归档');
+    expect(within(card).getByTestId(`task-runs-${TASK_ID_1}`)).toBeInTheDocument();
+    expect(within(card).getByTestId(`task-unarchive-${TASK_ID_1}`)).toBeInTheDocument();
+    expect(within(card).getByTestId(`task-delete-${TASK_ID_1}`)).toBeInTheDocument();
+    expect(within(card).queryByTestId(`task-toggle-${TASK_ID_1}`)).not.toBeInTheDocument();
+    expect(within(card).queryByTestId(`task-run-${TASK_ID_1}`)).not.toBeInTheDocument();
+    expect(within(card).queryByTestId(`task-edit-${TASK_ID_1}`)).not.toBeInTheDocument();
+    expect(screen.getByTestId('console-stat-archived')).toHaveTextContent('1');
+  });
+
+  it('unarchives a task via PATCH archived:false and restores active state', async () => {
+    const user = userEvent.setup();
+    const transport = createFakeTransport({
+      tasks: [makeTask({ archived: true, nextRunAt: null })],
+    });
+    renderTasks(transport);
+
+    await user.click(await screen.findByTestId(`task-unarchive-${TASK_ID_1}`));
+    await waitFor(() =>
+      expect(screen.getByTestId(`task-card-${TASK_ID_1}`)).toHaveAttribute('data-state', 'active'),
+    );
+    const patch = transport.calls.find(
+      (call) => call.method === 'PATCH' && call.path === `/api/tasks/${TASK_ID_1}`,
+    );
+    expect(patch?.body).toEqual({ archived: false });
+
+    const card = screen.getByTestId(`task-card-${TASK_ID_1}`);
+    expect(within(card).getByTestId(`task-state-badge-${TASK_ID_1}`)).toHaveTextContent('已激活');
+    expect(within(card).queryByTestId(`task-unarchive-${TASK_ID_1}`)).not.toBeInTheDocument();
+    expect(within(card).getByTestId(`task-archive-${TASK_ID_1}`)).toBeInTheDocument();
+  });
+
+  it('shows pageError when archiving fails with 409 TASK_RUNNING', async () => {
+    const user = userEvent.setup();
+    const transport = createFakeTransport({
+      tasks: [makeTask()],
+      taskPatchError: { status: 409, code: 'TASK_RUNNING', message: 'running' },
+    });
+    renderTasks(transport);
+
+    await user.click(await screen.findByTestId(`task-archive-${TASK_ID_1}`));
+    expect(await screen.findByTestId('tasks-page-error')).toHaveTextContent('任务正在运行中');
+    expect(screen.getByTestId(`task-card-${TASK_ID_1}`)).toHaveAttribute('data-state', 'active');
+  });
+
+  it('warns on cards with missing agent and disables immediate run', async () => {
+    const transport = createFakeTransport({
+      tasks: [makeTask({ agent: 'claude' })],
+    });
+    renderTasks(transport);
+
+    expect(await screen.findByTestId(`task-agent-missing-${TASK_ID_1}`)).toHaveTextContent(
+      '智能体未安装',
+    );
+    expect(screen.getByTestId(`task-run-${TASK_ID_1}`)).toBeDisabled();
+  });
+
+  it('offers only available agents in create form and falls back when template default is missing', async () => {
+    const user = userEvent.setup();
+    const templates: TaskTemplate[] = [
+      {
+        id: 'ai-news',
+        name: '每日 AI 资讯',
+        description: 'test',
+        prompt: 'write news',
+        suggestedCron: '0 8 * * *',
+        defaultAgent: 'claude',
+      },
+    ];
+    renderTasks(createFakeTransport({ taskTemplates: templates }));
+
+    await user.click(await screen.findByRole('button', { name: '新建任务' }));
+    const select = screen.getByLabelText('智能体');
+    expect(within(select).queryByRole('option', { name: /Claude/ })).not.toBeInTheDocument();
+    expect(within(select).getAllByRole('option').map((option) => option.getAttribute('value'))).toEqual([
+      'pi', 'codebuddy', 'codex', 'opencode',
+    ]);
+    expect(select).toHaveValue('pi');
+
+    await user.selectOptions(select, 'codex');
+    await user.selectOptions(screen.getByLabelText('模板'), 'ai-news');
+    expect(select).toHaveValue('pi');
+  });
+
+  it('disables creation when no agents are installed', async () => {
+    const user = userEvent.setup();
+    const taskAgents: TaskAgentInfo[] = [
+      { id: 'pi', label: 'pi', binary: 'pi', path: null, available: false },
+      { id: 'codebuddy', label: 'CodeBuddy', binary: 'codebuddy', path: null, available: false },
+      { id: 'codex', label: 'Codex', binary: 'codex', path: null, available: false },
+      { id: 'claude', label: 'Claude', binary: 'claude', path: null, available: false },
+      { id: 'opencode', label: 'OpenCode', binary: 'opencode', path: null, available: false },
+    ];
+    renderTasks(createFakeTransport({ taskAgents }));
+
+    await user.click(await screen.findByRole('button', { name: '新建任务' }));
+    expect(await screen.findByTestId('no-available-agents')).toHaveTextContent('未检测到已安装的 CLI 智能体');
+    expect(screen.getByLabelText('智能体')).toHaveValue('');
+    expect(screen.getByRole('button', { name: '创建任务' })).toBeDisabled();
+  });
+
+  it('defaults agent to first available when agents load after opening create form', async () => {
+    const user = userEvent.setup();
+    const transport = createFakeTransport({ agentsDelayMs: 120 });
+    renderTasks(transport);
+
+    await user.click(await screen.findByRole('button', { name: '新建任务' }));
+    expect(screen.queryByTestId('no-available-agents')).not.toBeInTheDocument();
+
+    await waitFor(() => expect(screen.getByLabelText('智能体')).toHaveValue('pi'));
+    expect(screen.queryByTestId('no-available-agents')).not.toBeInTheDocument();
+
+    await screen.findByTestId('cron-preview');
+    await user.type(screen.getByLabelText('任务名称'), '延迟加载任务');
+    await user.type(screen.getByLabelText('Prompt'), '执行巡检');
+    expect(screen.getByRole('button', { name: '创建任务' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: '创建任务' }));
+
+    await waitFor(() =>
+      expect(
+        transport.calls.some((call) => call.method === 'POST' && call.path === '/api/tasks'),
+      ).toBe(true),
+    );
+  });
+
+  it('maps create errors to form-level alert', async () => {
+    const user = userEvent.setup();
+    const transport = createFakeTransport({
+      taskCreateError: { status: 409, code: 'REPO_ALREADY_EXISTS', message: 'duplicate' },
+    });
+    renderTasks(transport);
+
+    await user.click(await screen.findByRole('button', { name: '新建任务' }));
+    await user.type(screen.getByLabelText('任务名称'), '报错任务');
+    await user.type(screen.getByLabelText('Prompt'), '执行巡检');
+    await screen.findByTestId('cron-preview');
+    await user.click(screen.getByRole('button', { name: '创建任务' }));
+    expect(await screen.findByTestId('task-form-error')).toHaveTextContent('已监控');
   });
 });

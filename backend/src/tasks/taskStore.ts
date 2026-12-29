@@ -22,7 +22,7 @@ const LOG_TAIL_LIMIT = 2000;
 
 interface TaskRow {
   id: string; name: string; repo_id: string; agent: string; prompt: string; cron: string;
-  template_id: string | null; enabled: number; created_at: string; updated_at: string; next_run_at: string | null;
+  template_id: string | null; enabled: number; archived: number; created_at: string; updated_at: string; next_run_at: string | null;
 }
 
 interface RunRow {
@@ -35,7 +35,7 @@ function toTask(row: TaskRow): Task {
   return {
     id: row.id, name: row.name, repoId: row.repo_id,
     agent: row.agent as Task['agent'], prompt: row.prompt, cron: row.cron,
-    templateId: row.template_id, enabled: row.enabled === 1,
+    templateId: row.template_id, enabled: row.enabled === 1, archived: row.archived === 1,
     createdAt: row.created_at, updatedAt: row.updated_at, nextRunAt: row.next_run_at,
   };
 }
@@ -114,16 +114,16 @@ export class TaskStore {
 
   insertTask(task: Task): void {
     this.database.db.prepare(`INSERT INTO tasks
-      (id,name,repo_id,agent,prompt,cron,template_id,enabled,created_at,updated_at,next_run_at)
-      VALUES (@id,@name,@repoId,@agent,@prompt,@cron,@templateId,@enabled,@createdAt,@updatedAt,@nextRunAt)`)
-      .run({ ...task, enabled: task.enabled ? 1 : 0 });
+      (id,name,repo_id,agent,prompt,cron,template_id,enabled,archived,created_at,updated_at,next_run_at)
+      VALUES (@id,@name,@repoId,@agent,@prompt,@cron,@templateId,@enabled,@archived,@createdAt,@updatedAt,@nextRunAt)`)
+      .run({ ...task, enabled: task.enabled ? 1 : 0, archived: task.archived ? 1 : 0 });
   }
 
   updateTask(task: Task): void {
     this.database.db.prepare(`UPDATE tasks SET
       name=@name, repo_id=@repoId, agent=@agent, prompt=@prompt, cron=@cron, template_id=@templateId,
-      enabled=@enabled, created_at=@createdAt, updated_at=@updatedAt, next_run_at=@nextRunAt
-      WHERE id=@id`).run({ ...task, enabled: task.enabled ? 1 : 0 });
+      enabled=@enabled, archived=@archived, created_at=@createdAt, updated_at=@updatedAt, next_run_at=@nextRunAt
+      WHERE id=@id`).run({ ...task, enabled: task.enabled ? 1 : 0, archived: task.archived ? 1 : 0 });
   }
 
   setNextRunAt(id: string, nextRunAt: string | null): void {

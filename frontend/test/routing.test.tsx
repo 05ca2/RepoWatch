@@ -106,4 +106,42 @@ describe('routing', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'CLI 命令' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '手册' })).toHaveAttribute('aria-current', 'page');
   });
+
+  it('renders /automation/console and redirects /tasks and /automation to it', async () => {
+    installFetchStub();
+    const { unmount } = renderAt('/automation/console');
+    expect(screen.getByRole('heading', { level: 1, name: '总控制台' })).toBeInTheDocument();
+    expect(await screen.findByTestId('tasks-page')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '总控制台' })).toHaveAttribute('aria-current', 'page');
+    unmount();
+
+    const second = renderAt('/tasks');
+    expect(screen.getByRole('heading', { level: 1, name: '总控制台' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '总控制台' })).toHaveAttribute('aria-current', 'page');
+    second.unmount();
+
+    renderAt('/automation');
+    expect(screen.getByRole('heading', { level: 1, name: '总控制台' })).toBeInTheDocument();
+  });
+
+  it('renders /automation/agents with sidebar highlight', async () => {
+    installFetchStub();
+    renderAt('/automation/agents');
+    expect(screen.getByRole('heading', { level: 1, name: '智能体面板' })).toBeInTheDocument();
+    expect(await screen.findByTestId('agents-page')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '智能体面板' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('renders /repos catalog with archived repo and keeps /repos/:id on RepoDetail', async () => {
+    installFetchStub();
+    const { unmount } = renderAt('/repos');
+    expect(screen.getByRole('heading', { level: 1, name: '仓库目录' })).toBeInTheDocument();
+    expect(await screen.findByTestId(`catalog-repo-${REPO_ID_4}`)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '仓库目录' })).toHaveAttribute('aria-current', 'page');
+    unmount();
+
+    renderAt(`/repos/${REPO_ID_1}`);
+    expect(await screen.findByRole('heading', { name: 'repo-watch' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '仓库目录' })).toHaveAttribute('aria-current', 'page');
+  });
 });

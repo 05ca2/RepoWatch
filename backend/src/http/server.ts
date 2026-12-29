@@ -27,7 +27,7 @@ import { TaskStore, readLogTail } from '../tasks/taskStore';
 import { TaskRunner } from '../tasks/taskRunner';
 import { TaskScheduler } from '../tasks/scheduler';
 import { parseCron, nextRuns } from '../tasks/cron';
-import { listAgents } from '../tasks/agentRegistry';
+import { listAgents, isAgentAvailable } from '../tasks/agentRegistry';
 import { listTemplates } from '../tasks/templates';
 
 export interface HttpServices {
@@ -244,12 +244,15 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
     if (!repository) throw new ApiError(404, 'REPO_NOT_FOUND', 'Repository not found');
     if (repository.archived) throw new ApiError(410, 'REPO_ARCHIVED', 'Repository is archived');
     if (repository.type !== 'local') throw new ApiError(422, 'PATH_NOT_ALLOWED', 'Not a local repository');
+    // §3.4/§3.5: only agents detected on PATH may be the target of a new task.
+    if (!isAgentAvailable(body.agent)) throw new ApiError(422, 'AGENT_NOT_FOUND', 'Agent is not installed');
     const now = new Date();
     const timestamp = now.toISOString();
     const task: Task = {
       id: randomUUID(), name: body.name, repoId: body.repoId, agent: body.agent,
       prompt: body.prompt, cron: body.cron, templateId: body.templateId ?? null,
-      enabled: body.enabled ?? true, createdAt: timestamp, updatedAt: timestamp,
+      enabled: body.enabled ?? true, archived: false,
+      createdAt: timestamp, updatedAt: timestamp,
       nextRunAt: computeNextRunAt(body.cron, body.enabled ?? true, now),
     };
     taskStore.insertTask(task);
@@ -259,13 +262,25 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
     const task = taskOr404((request.params as { id: string }).id);
     const body = UpdateTaskBodySchema.parse(request.body);
     if (body.cron !== undefined) parseCronOrThrow(body.cron);
+    // §3.4: only switching to a different agent is checked (same-value / no agent change never blocks).
+    if (body.agent !== undefined && body.agent !== task.agent && !isAgentAvailable(body.agent)) {
+      throw new ApiError(422, 'AGENT_NOT_FOUND', 'Agent is not installed');
+    }
+    // §3.3: archiving a running task is refused; the task is left untouched.
+    if (body.archived === true && !task.archived && taskRunner.isRunning(task.id)) {
+      throw new ApiError(409, 'TASK_RUNNING', 'Task is running');
+    }
     const now = new Date();
     const next: Task = { ...task, ...body, updatedAt: now.toISOString() };
-    // Recompute nextRunAt only when cron or enabled actually changed.
     const cronChanged = body.cron !== undefined && body.cron !== task.cron;
     const enabledChanged = body.enabled !== undefined && body.enabled !== task.enabled;
-    if (cronChanged || enabledChanged) {
+    // §3.3 nextRunAt rules, evaluated on the final state:
+    if (next.archived) {
+      next.nextRunAt = null;
+    } else if ((task.archived && !next.archived) || cronChanged || enabledChanged) {
       next.nextRunAt = computeNextRunAt(next.cron, next.enabled, now);
+    } else {
+      next.nextRunAt = task.nextRunAt;
     }
     taskStore.updateTask(next);
     return next;
@@ -279,11 +294,14 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
   });
   app.post('/api/tasks/:id/run', async (request, reply) => {
     const task = taskOr404((request.params as { id: string }).id);
+    // §3.5 order: 404 → 410 TASK_ARCHIVED → 409 TASK_RUNNING → repo 404/410/422 → agent 422.
+    if (task.archived) throw new ApiError(410, 'TASK_ARCHIVED', 'Task is archived');
     if (taskRunner.isRunning(task.id)) throw new ApiError(409, 'TASK_RUNNING', 'Task is already running');
     const repository = services.registry.get(task.repoId);
-    if (repository?.archived) throw new ApiError(410, 'REPO_ARCHIVED', 'Repository is archived');
     if (!repository) throw new ApiError(404, 'REPO_NOT_FOUND', 'Repository not found');
+    if (repository.archived) throw new ApiError(410, 'REPO_ARCHIVED', 'Repository is archived');
     if (repository.type !== 'local' || !repository.path) throw new ApiError(422, 'PATH_NOT_ALLOWED', 'Not a local repository');
+    if (!isAgentAvailable(task.agent)) throw new ApiError(422, 'AGENT_NOT_FOUND', 'Agent is not installed');
     const runId = taskRunner.startRun(task, 'manual');
     return reply.code(202).send({ runId });
   });

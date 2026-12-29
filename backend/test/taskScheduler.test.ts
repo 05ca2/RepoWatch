@@ -49,7 +49,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
   const task: Task = {
     id: crypto.randomUUID(), name: '每日资讯', repoId: harness.repoId, agent: 'pi',
     prompt: '请处理 - 今日资讯 --help {{date}} {{repo}}', cron: '* * * * *',
-    templateId: null, enabled: true, createdAt: nowIso, updatedAt: nowIso,
+    templateId: null, enabled: true, archived: false, createdAt: nowIso, updatedAt: nowIso,
     nextRunAt: new Date(2026, 11, 29, 7, 0, 0).toISOString(), // local 07:00
     ...overrides,
   };
@@ -167,6 +167,43 @@ describe('Phase 10b task scheduling (§5.3)', () => {
     expect(byBin.codex.slice(0, 3)).toEqual(['exec', '--dangerously-bypass-approvals-and-sandbox', '--']);
     expect(byBin.claude.slice(0, 3)).toEqual(['-p', '--dangerously-skip-permissions', '--']);
     expect(byBin.opencode.slice(0, 2)).toEqual(['run', '--']);
+  });
+});
+
+describe('Phase 10c archived tasks are never scheduled (§4.1)', () => {
+  it('archived task with a past nextRunAt is skipped: no spawn, no run, no event, nextRunAt untouched', async () => {
+    const clock = new Date(2026, 11, 29, 7, 0, 0);
+    let spawnCount = 0;
+    const runner = buildRunner({
+      clock: () => clock,
+      spawnProcess: () => { spawnCount++; return new FakeChild(8601); },
+    });
+    const scheduler = new TaskScheduler({ store: harness.store, runner, registry: harness.registry, events: harness.events, now: () => clock });
+    const task = makeTask({ archived: true, nextRunAt: new Date(clock.getTime() - 1_000).toISOString() });
+    await scheduler.tick();
+    expect(spawnCount).toBe(0);
+    expect(harness.store.listRuns(task.id, 5)).toHaveLength(0);
+    expect(harness.store.getTask(task.id)!.nextRunAt).toBe(task.nextRunAt); // untouched
+    await runner.settle();
+    expect(harness.events.query({ repoId: harness.repoId, category: 'task', page: 1, pageSize: 20 }).total).toBe(0);
+    // an active task in the same tick still runs
+    const live = makeTask({ name: 'live', nextRunAt: new Date(clock.getTime()).toISOString() });
+    await scheduler.tick();
+    expect(spawnCount).toBe(1);
+    expect(harness.store.listRuns(live.id, 5)).toHaveLength(1);
+  });
+
+  it('archived task is also skipped when it is enabled with a past nextRunAt (archived wins over enabled)', async () => {
+    const clock = new Date(2026, 11, 29, 7, 0, 0);
+    let spawnCount = 0;
+    const runner = buildRunner({ clock: () => clock, spawnProcess: () => { spawnCount++; return new FakeChild(8602); } });
+    const scheduler = new TaskScheduler({ store: harness.store, runner, registry: harness.registry, events: harness.events, now: () => clock });
+    const task = makeTask({ enabled: true, archived: true, nextRunAt: new Date(clock.getTime() - 5_000).toISOString() });
+    await scheduler.tick();
+    await scheduler.tick();
+    expect(spawnCount).toBe(0);
+    expect(harness.store.listRuns(task.id, 5)).toHaveLength(0);
+    expect(harness.events.query({ repoId: harness.repoId, category: 'task', page: 1, pageSize: 20 }).total).toBe(0);
   });
 });
 

@@ -70,7 +70,8 @@ export class TaskScheduler {
     try {
       const now = this.now();
       for (const task of this.store.listTasks()) {
-        if (!task.enabled || !task.nextRunAt) continue;
+        // §3.3: archived tasks are never scheduled (no run/event, nextRunAt untouched).
+        if (!task.enabled || task.archived || !task.nextRunAt) continue;
         if (Date.parse(task.nextRunAt) > now.getTime()) continue;
         this.handleDue(task, now);
       }

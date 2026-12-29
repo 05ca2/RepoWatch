@@ -33,23 +33,34 @@ export function buildAgentArgs(id: AgentId, prompt: string): string[] {
 }
 
 /**
- * Availability probe (never executes the CLI): walk PATH entries and check
- * the executable exists and is executable.
+ * §3.4 PATH probe (never executes the CLI): walk the PATH entries, and for the
+ * first entry where <dir>/<bin> is an executable regular file, return its
+ * resolved absolute path. Returns null when not found.
  */
-export function isAgentAvailable(id: AgentId, pathEnv: string = process.env.PATH ?? ''): boolean {
+export function resolveAgentPath(id: AgentId, pathEnv: string = process.env.PATH ?? ''): string | null {
   const spec = AGENT_SPECS[id];
-  if (!spec) return false;
-  const dirs = pathEnv.split(path.delimiter).filter(Boolean);
-  for (const dir of dirs) {
+  if (!spec) return null;
+  for (const dir of pathEnv.split(path.delimiter).filter(Boolean)) {
     const candidate = path.join(dir, spec.bin);
     try {
+      const stat = fs.statSync(candidate);
+      if (!stat.isFile()) continue; // a same-named directory does not count
       fs.accessSync(candidate, fs.constants.X_OK);
-      if (fs.statSync(candidate).isFile()) return true;
+      return path.resolve(candidate);
     } catch { /* keep looking */ }
   }
-  return false;
+  return null;
 }
 
-export function listAgents(): TaskAgentInfo[] {
-  return AGENT_IDS.map(id => ({ id, label: AGENT_SPECS[id].label, available: isAgentAvailable(id) }));
+/** Availability === a resolved executable path exists on PATH. */
+export function isAgentAvailable(id: AgentId, pathEnv: string = process.env.PATH ?? ''): boolean {
+  return resolveAgentPath(id, pathEnv) !== null;
+}
+
+/** Live probe of the 5 whitelisted agents (no cache, reads process.env.PATH each call). */
+export function listAgents(pathEnv: string = process.env.PATH ?? ''): TaskAgentInfo[] {
+  return AGENT_IDS.map(id => {
+    const resolved = resolveAgentPath(id, pathEnv);
+    return { id, label: AGENT_SPECS[id].label, binary: AGENT_SPECS[id].bin, path: resolved, available: resolved !== null };
+  });
 }

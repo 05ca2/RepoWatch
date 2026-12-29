@@ -1,8 +1,13 @@
-import { Link, NavLink } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
   BookOpen,
-  Clock,
+  Bot,
+  ChevronDown,
+  ChevronRight,
   FolderGit2,
+  FolderKanban,
+  Gauge,
   LayoutDashboard,
   PanelLeftClose,
   PanelLeftOpen,
@@ -15,6 +20,35 @@ import styles from '../styles/sidebar.module.css';
 export function Sidebar() {
   const { settings, setSidebarCollapsed } = useSettings();
   const collapsed = settings.sidebarCollapsed;
+  const location = useLocation();
+  const [automationOpen, setAutomationOpen] = useState(true);
+
+  useEffect(() => {
+    if (location.pathname.startsWith('/automation')) {
+      setAutomationOpen(true);
+    }
+  }, [location.pathname]);
+
+  const automationLinks = (
+    <>
+      <NavLink
+        to="/automation/console"
+        aria-label="总控制台"
+        className={({ isActive }) => `${styles.subLink} ${isActive ? styles.active : ''}`}
+      >
+        <Gauge aria-hidden="true" size={16} />
+        {collapsed ? null : <span>总控制台</span>}
+      </NavLink>
+      <NavLink
+        to="/automation/agents"
+        aria-label="智能体面板"
+        className={({ isActive }) => `${styles.subLink} ${isActive ? styles.active : ''}`}
+      >
+        <Bot aria-hidden="true" size={16} />
+        {collapsed ? null : <span>智能体面板</span>}
+      </NavLink>
+    </>
+  );
 
   return (
     <aside
@@ -39,6 +73,14 @@ export function Sidebar() {
           {collapsed ? null : <span>概览</span>}
         </NavLink>
         <NavLink
+          to="/repos"
+          aria-label="仓库目录"
+          className={({ isActive }) => `${styles.link} ${isActive ? styles.active : ''}`}
+        >
+          <FolderKanban aria-hidden="true" size={18} />
+          {collapsed ? null : <span>仓库目录</span>}
+        </NavLink>
+        <NavLink
           to="/manage"
           aria-label="仓库管理"
           className={({ isActive }) => `${styles.link} ${isActive ? styles.active : ''}`}
@@ -46,14 +88,31 @@ export function Sidebar() {
           <FolderGit2 aria-hidden="true" size={18} />
           {collapsed ? null : <span>仓库管理</span>}
         </NavLink>
-        <NavLink
-          to="/tasks"
-          aria-label="自动化任务"
-          className={({ isActive }) => `${styles.link} ${isActive ? styles.active : ''}`}
-        >
-          <Clock aria-hidden="true" size={18} />
-          {collapsed ? null : <span>自动化任务</span>}
-        </NavLink>
+
+        {collapsed ? null : (
+          <button
+            type="button"
+            className={styles.groupHeader}
+            aria-expanded={automationOpen}
+            aria-controls="automation-subnav"
+            aria-label="自动化"
+            onClick={() => setAutomationOpen((value) => !value)}
+          >
+            <Bot aria-hidden="true" size={18} />
+            <span>自动化</span>
+            {automationOpen ? (
+              <ChevronDown aria-hidden="true" size={14} className={styles.chevron} />
+            ) : (
+              <ChevronRight aria-hidden="true" size={14} className={styles.chevron} />
+            )}
+          </button>
+        )}
+        {collapsed || automationOpen ? (
+          <div id="automation-subnav" className={styles.subnav}>
+            {automationLinks}
+          </div>
+        ) : null}
+
         <NavLink
           to="/manual"
           aria-label="手册"

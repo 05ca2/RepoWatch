@@ -35,6 +35,36 @@ import styles from '../styles/tasks.module.css';
 
 const CRON_PREVIEW_DEBOUNCE_MS = 250;
 
+type TaskState = 'active' | 'inactive' | 'archived';
+type TaskFilter = 'all' | TaskState;
+
+const STATE_LABELS: Record<TaskState, string> = {
+  active: '已激活',
+  inactive: '未激活',
+  archived: '已归档',
+};
+
+const FILTER_LABELS: Record<TaskFilter, string> = {
+  all: '全部',
+  active: '已激活',
+  inactive: '未激活',
+  archived: '已归档',
+};
+
+const FILTER_EMPTY_TEXT: Record<TaskFilter, string> = {
+  all: '暂无自动化任务，点击「新建任务」开始配置。',
+  active: '暂无已激活自动化',
+  inactive: '暂无未激活自动化',
+  archived: '暂无已归档自动化',
+};
+
+function taskState(task: Task): TaskState {
+  if (task.archived) {
+    return 'archived';
+  }
+  return task.enabled ? 'active' : 'inactive';
+}
+
 function formatLocalDateTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
@@ -56,12 +86,13 @@ export function Tasks({ client = apiClient }: TasksProps) {
   const [runsByTask, setRunsByTask] = useState<Record<string, TaskRun[]>>({});
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<TaskFilter>('all');
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [name, setName] = useState('');
   const [repoId, setRepoId] = useState('');
-  const [agent, setAgent] = useState<AgentId>('pi');
+  const [agent, setAgent] = useState<AgentId | ''>('');
   const [cron, setCron] = useState('');
   const [prompt, setPrompt] = useState('');
   const [templateId, setTemplateId] = useState<string | null>(null);
@@ -80,13 +111,38 @@ export function Tasks({ client = apiClient }: TasksProps) {
     () => Object.fromEntries(repos.map((repo) => [repo.id, repo.name])),
     [repos],
   );
-  const agentLabels = useMemo(
-    () => Object.fromEntries(agents.map((item) => [item.id, item])),
+  const agentInfoById = useMemo(
+    () => Object.fromEntries(agents.map((item) => [item.id, item])) as Record<string, TaskAgentInfo>,
     [agents],
   );
-  const selectedAgentInfo = agentLabels[agent];
+  const availableAgents = useMemo(() => agents.filter((item) => item.available), [agents]);
+  const selectedAgentInfo = agent ? agentInfoById[agent] : undefined;
   const selectedTask = tasks.find((task) => task.id === selectedTaskId) ?? null;
   const selectedRuns = selectedTaskId ? runsByTask[selectedTaskId] ?? [] : [];
+
+  const counts = useMemo(
+    () => ({
+      all: tasks.length,
+      active: tasks.filter((task) => taskState(task) === 'active').length,
+      inactive: tasks.filter((task) => taskState(task) === 'inactive').length,
+      archived: tasks.filter((task) => taskState(task) === 'archived').length,
+    }),
+    [tasks],
+  );
+  const visibleTasks = useMemo(
+    () => (filter === 'all' ? tasks : tasks.filter((task) => taskState(task) === filter)),
+    [tasks, filter],
+  );
+
+  const editingAgentMissing = Boolean(
+    editingTask && agentInfoById[editingTask.agent]?.available === false,
+  );
+  const formAgentOptions: TaskAgentInfo[] = useMemo(() => {
+    if (editingTask && editingAgentMissing) {
+      return [agentInfoById[editingTask.agent], ...availableAgents];
+    }
+    return availableAgents;
+  }, [editingTask, editingAgentMissing, agentInfoById, availableAgents]);
 
   const loadRuns = useCallback(
     async (taskId: string): Promise<TaskRun[]> => {
@@ -141,6 +197,13 @@ export function Tasks({ client = apiClient }: TasksProps) {
     }
   }, [formOpen, editingTask, repoId, localRepos]);
 
+  // 智能体列表异步到达时，为新建表单补上默认可用智能体
+  useEffect(() => {
+    if (formOpen && !editingTask && !agent && availableAgents.length > 0) {
+      setAgent(availableAgents[0].id);
+    }
+  }, [formOpen, editingTask, agent, availableAgents]);
+
   useEffect(() => {
     const trimmed = cron.trim();
     if (!formOpen || !trimmed) {
@@ -175,7 +238,7 @@ export function Tasks({ client = apiClient }: TasksProps) {
     setEditingTask(null);
     setName('');
     setRepoId('');
-    setAgent('pi');
+    setAgent('');
     setCron('');
     setPrompt('');
     setTemplateId(null);
@@ -189,7 +252,7 @@ export function Tasks({ client = apiClient }: TasksProps) {
     setFormOpen(true);
     setName('');
     setRepoId(localRepos[0]?.id ?? '');
-    setAgent('pi');
+    setAgent(availableAgents[0]?.id ?? '');
     setCron('0 8 * * *');
     setPrompt('');
     setTemplateId(null);
@@ -220,12 +283,17 @@ export function Tasks({ client = apiClient }: TasksProps) {
     setTemplateId(template.id);
     setPrompt(template.prompt);
     setCron(template.suggestedCron);
-    setAgent(template.defaultAgent);
+    const defaultInfo = agentInfoById[template.defaultAgent];
+    setAgent(defaultInfo?.available ? template.defaultAgent : availableAgents[0]?.id ?? '');
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting || cronError || !cronPreview || cronPreview.cron !== cron.trim()) {
+    if (!agent || submitting || cronError || !cronPreview || cronPreview.cron !== cron.trim()) {
+      return;
+    }
+    if (!editingTask && agentInfoById[agent]?.available !== true) {
+      setFormError(errorMessage(new Error('AGENT_NOT_FOUND'), '智能体未安装'));
       return;
     }
     setFormError(null);
@@ -264,6 +332,19 @@ export function Tasks({ client = apiClient }: TasksProps) {
     setPageError(null);
     try {
       const updated = await updateTask(client, task.id, { enabled });
+      setTasks((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+    } catch (err) {
+      setPageError(errorMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleArchive(task: Task, archived: boolean) {
+    setBusyId(task.id);
+    setPageError(null);
+    try {
+      const updated = await updateTask(client, task.id, { archived });
       setTasks((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
     } catch (err) {
       setPageError(errorMessage(err));
@@ -323,18 +404,40 @@ export function Tasks({ client = apiClient }: TasksProps) {
   const cronReady = Boolean(
     formOpen && cron.trim() && !cronError && cronPreview && cronPreview.cron === cron.trim(),
   );
+  const noAvailableAgents =
+    formOpen && !loading && availableAgents.length === 0 && !editingAgentMissing;
+  const submitDisabled =
+    submitting ||
+    !cronReady ||
+    !agent ||
+    (noAvailableAgents && !editingTask);
 
   return (
     <div className={styles.page} data-testid="tasks-page">
       <header className={styles.header}>
         <div>
-          <h1 className={styles.title}>自动化任务</h1>
-          <p className={styles.lead}>定时调度白名单本地 CLI 智能体，执行成功后自动提交到本地仓库。</p>
+          <h1 className={styles.title}>总控制台</h1>
+          <p className={styles.lead}>管理已激活、未激活与已归档的自动化调度任务。</p>
         </div>
         <button type="button" className={styles.primary} onClick={openCreateForm}>
           新建任务
         </button>
       </header>
+
+      <div className={styles.stats} aria-label="自动化统计">
+        <div className={styles.stat} data-testid="console-stat-active">
+          <span>已激活</span>
+          <strong>{counts.active}</strong>
+        </div>
+        <div className={styles.stat} data-testid="console-stat-inactive">
+          <span>未激活</span>
+          <strong>{counts.inactive}</strong>
+        </div>
+        <div className={styles.stat} data-testid="console-stat-archived">
+          <span>已归档</span>
+          <strong>{counts.archived}</strong>
+        </div>
+      </div>
 
       {pageError ? (
         <div className={styles.error} role="alert" data-testid="tasks-page-error">
@@ -381,8 +484,8 @@ export function Tasks({ client = apiClient }: TasksProps) {
                 onChange={(event) => setAgent(event.target.value as AgentId)}
                 required
               >
-                {agents.length === 0 ? <option value={agent}>{agent}</option> : null}
-                {agents.map((item) => (
+                {formAgentOptions.length === 0 ? <option value="">无可用智能体</option> : null}
+                {formAgentOptions.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.label}
                     {item.available ? '' : '（未安装）'}
@@ -439,9 +542,14 @@ export function Tasks({ client = apiClient }: TasksProps) {
               />
             </div>
 
-            {selectedAgentInfo && !selectedAgentInfo.available ? (
+            {noAvailableAgents ? (
+              <p className={styles.warning} role="status" data-testid="no-available-agents">
+                本机未检测到已安装的 CLI 智能体，请先在智能体面板查看检测结果。
+              </p>
+            ) : null}
+            {editingAgentMissing ? (
               <p className={styles.warning} role="status" data-testid="agent-not-installed">
-                所选智能体「{selectedAgentInfo.label}」未安装，运行将失败（AGENT_NOT_FOUND）。
+                当前智能体「{selectedAgentInfo?.label ?? agent}」未安装，立即运行会返回 AGENT_NOT_FOUND；可保持当前值保存或切换到可用智能体。
               </p>
             ) : null}
             {cronError ? (
@@ -472,7 +580,7 @@ export function Tasks({ client = apiClient }: TasksProps) {
             ) : null}
 
             <div className={styles.actions}>
-              <button type="submit" className={styles.primary} disabled={submitting || !cronReady}>
+              <button type="submit" className={styles.primary} disabled={submitDisabled}>
                 {submitting ? '保存中…' : editingTask ? '保存修改' : '创建任务'}
               </button>
               <button type="button" onClick={resetForm}>
@@ -484,62 +592,98 @@ export function Tasks({ client = apiClient }: TasksProps) {
       ) : null}
 
       <section className={styles.section} aria-label="任务列表">
-        <h2 className={styles.sectionTitle}>任务列表</h2>
+        <div className={styles.filters} role="group" aria-label="状态筛选">
+          {(['all', 'active', 'inactive', 'archived'] as TaskFilter[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={filter === key}
+              data-testid={`task-filter-${key}`}
+              className={filter === key ? styles.filterActive : styles.filter}
+              onClick={() => setFilter(key)}
+            >
+              {FILTER_LABELS[key]}（{counts[key]}）
+            </button>
+          ))}
+        </div>
         {loading ? <div className={styles.state}>加载中…</div> : null}
-        {!loading && tasks.length === 0 ? (
-          <div className={styles.state}>暂无自动化任务，点击「新建任务」开始配置。</div>
+        {!loading && visibleTasks.length === 0 ? (
+          <div className={styles.state}>{FILTER_EMPTY_TEXT[filter]}</div>
         ) : null}
         <div className={styles.taskList}>
-          {tasks.map((task) => {
+          {visibleTasks.map((task) => {
+            const state = taskState(task);
             const lastRun = runsByTask[task.id]?.[0] ?? null;
             const lastStatus = lastRun?.status ?? null;
             const running = busyId === task.id || lastStatus === 'running';
+            const agentMissing = agentInfoById[task.agent]?.available === false;
             return (
               <article
                 key={task.id}
                 className={styles.taskCard}
                 data-testid={`task-card-${task.id}`}
+                data-state={state}
                 data-status={lastStatus ?? 'none'}
               >
                 <div className={styles.taskInfo}>
-                  <h3 className={styles.taskName}>{task.name}</h3>
+                  <div className={styles.taskTitleRow}>
+                    <h3 className={styles.taskName}>{task.name}</h3>
+                    <span
+                      className={styles.stateBadge}
+                      data-state={state}
+                      data-testid={`task-state-badge-${task.id}`}
+                    >
+                      {STATE_LABELS[state]}
+                    </span>
+                  </div>
                   <div className={styles.taskMeta}>
                     <span>目标仓库：{repoNames[task.repoId] ?? task.repoId}</span>
-                    <span>智能体：{agentLabels[task.agent]?.label ?? task.agent}</span>
+                    <span>智能体：{agentInfoById[task.agent]?.label ?? task.agent}</span>
                     <span title={task.cron}>周期：{describeCron(task.cron)}</span>
                     <span data-testid={`task-next-run-${task.id}`}>
                       下次执行：
-                      {task.nextRunAt
-                        ? formatDateTime(task.nextRunAt)
-                        : task.enabled
-                          ? '无'
-                          : '已禁用'}
+                      {state === 'archived'
+                        ? '已归档'
+                        : task.nextRunAt
+                          ? formatDateTime(task.nextRunAt)
+                          : task.enabled
+                            ? '无'
+                            : '已禁用'}
                     </span>
                     <span className={styles.lastRun} data-testid={`task-last-run-${task.id}`}>
                       上次运行状态：{lastStatus ? RUN_STATUS_LABELS[lastStatus] : '暂无运行'}
                     </span>
                   </div>
+                  {state !== 'archived' && agentMissing ? (
+                    <p className={styles.warning} data-testid={`task-agent-missing-${task.id}`}>
+                      智能体未安装，立即运行会失败（AGENT_NOT_FOUND）
+                    </p>
+                  ) : null}
                 </div>
                 <div className={styles.taskActions}>
-                  <label className={styles.toggle}>
-                    <input
-                      type="checkbox"
-                      data-testid={`task-toggle-${task.id}`}
-                      aria-label={`启用 ${task.name}`}
-                      checked={task.enabled}
-                      disabled={busyId === task.id}
-                      onChange={(event) => void handleToggle(task, event.target.checked)}
-                    />
-                    <span>{task.enabled ? '已启用' : '已禁用'}</span>
-                  </label>
-                  <button
-                    type="button"
-                    data-testid={`task-run-${task.id}`}
-                    disabled={running}
-                    onClick={() => void handleRun(task)}
-                  >
-                    {running ? '运行中…' : '立即运行'}
-                  </button>
+                  {state !== 'archived' ? (
+                    <label className={styles.toggle}>
+                      <input
+                        type="checkbox"
+                        data-testid={`task-toggle-${task.id}`}
+                        aria-label={`启用 ${task.name}`}
+                        checked={task.enabled}
+                        disabled={busyId === task.id}
+                        onChange={(event) => void handleToggle(task, event.target.checked)}
+                      />
+                      <span>{task.enabled ? '已启用' : '已禁用'}</span>
+                    </label>
+                  ) : null}
+                  {state !== 'archived' ? (
+                    <button
+                      type="button"
+                      data-testid={`task-run-${task.id}`}
+                      disabled={running || agentMissing}
+                      onClick={() => void handleRun(task)}
+                    >
+                      {running ? '运行中…' : '立即运行'}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     data-testid={`task-runs-${task.id}`}
@@ -547,13 +691,34 @@ export function Tasks({ client = apiClient }: TasksProps) {
                   >
                     运行记录
                   </button>
-                  <button
-                    type="button"
-                    data-testid={`task-edit-${task.id}`}
-                    onClick={() => openEditForm(task)}
-                  >
-                    编辑
-                  </button>
+                  {state !== 'archived' ? (
+                    <>
+                      <button
+                        type="button"
+                        data-testid={`task-edit-${task.id}`}
+                        onClick={() => openEditForm(task)}
+                      >
+                        编辑
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`task-archive-${task.id}`}
+                        disabled={running}
+                        onClick={() => void handleArchive(task, true)}
+                      >
+                        归档
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid={`task-unarchive-${task.id}`}
+                      disabled={busyId === task.id}
+                      onClick={() => void handleArchive(task, false)}
+                    >
+                      取消归档
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={styles.danger}

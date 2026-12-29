@@ -35,6 +35,9 @@ export const ERROR_MESSAGES: Record<string, string> = {
   MIRROR_SYNCING: '镜像同步中，请稍后再试',
   MIRROR_ERROR: '镜像同步失败，文件暂不可用',
   TASK_RUNNING: '任务正在运行中，请等待完成',
+  TASK_ARCHIVED: '自动化已归档，请先取消归档',
+  TASK_NOT_FOUND: '自动化任务不存在',
+  AGENT_NOT_FOUND: '智能体未安装，请先在智能体面板查看检测结果',
 };
 
 export function errorMessage(error: unknown, fallback = '请求失败'): string {

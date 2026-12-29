@@ -11,7 +11,7 @@ import { FileTokenStore } from '../src/secrets/fileTokenStore';
 import { TaskStore } from '../src/tasks/taskStore';
 import { TaskRunner } from '../src/tasks/taskRunner';
 import { TaskScheduler } from '../src/tasks/scheduler';
-import { isAgentAvailable } from '../src/tasks/agentRegistry';
+import { isAgentAvailable, resolveAgentPath, listAgents } from '../src/tasks/agentRegistry';
 import { createRepository, temporaryDirectory } from './helpers';
 
 class FakeChild extends EventEmitter {
@@ -278,5 +278,177 @@ describe('Phase 10b task run API and delete-while-running (§5.2/§5.7)', () => 
     await new Promise(resolve => setTimeout(resolve, 30));
     expect(h.events.query({ repoId: h.repoId, category: 'task', page: 1, pageSize: 50 }).total).toBe(eventCount);
     expect(h.store.getRun(runId)).toBeUndefined();
+  });
+});
+describe('Phase 10c archived task API rules (§4.1)', () => {
+  it('POST returns archived=false, ignores an incoming archived, and GET lists active+inactive+archived', async () => {
+    const active = (await post('/api/tasks', validBody({ name: 'active' }))).json();
+    expect(active.archived).toBe(false);
+    const inactive = (await post('/api/tasks', validBody({ name: 'inactive', enabled: false }))).json();
+    const third = (await post('/api/tasks', validBody({ name: 'to-archive' }))).json();
+    const arch = await patch(`/api/tasks/${third.id}`, { archived: true });
+    expect(arch.statusCode).toBe(200);
+    const list = (await get('/api/tasks')).json();
+    expect(list.map((task: { id: string }) => task.id)).toEqual([active.id, inactive.id, third.id]);
+    expect(list.find((task: { id: string }) => task.id === third.id).archived).toBe(true);
+    expect(list.filter((task: { archived: boolean }) => task.archived === true)).toHaveLength(1);
+    const sneaky = await post('/api/tasks', validBody({ name: 'sneaky', archived: true }));
+    expect(sneaky.statusCode).toBe(201);
+    expect(sneaky.json().archived).toBe(false);
+  });
+
+  it('PATCH {archived:true} → archived=true + nextRunAt=null (enabled kept); renaming keeps archived/null', async () => {
+    const created = (await post('/api/tasks', validBody())).json();
+    expect(created.nextRunAt).not.toBeNull();
+    const archived = await patch(`/api/tasks/${created.id}`, { archived: true });
+    expect(archived.statusCode).toBe(200);
+    expect(archived.json()).toMatchObject({ archived: true, nextRunAt: null, enabled: true });
+    const renamed = await patch(`/api/tasks/${created.id}`, { name: '归档后改名' });
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json()).toMatchObject({ name: '归档后改名', archived: true, nextRunAt: null });
+  });
+
+  it('PATCH {archived:false} recomputes nextRunAt by enabled (enabled=true → non-null, false → null)', async () => {
+    const created = (await post('/api/tasks', validBody({ enabled: true }))).json();
+    await patch(`/api/tasks/${created.id}`, { archived: true });
+    const unarchived = await patch(`/api/tasks/${created.id}`, { archived: false });
+    expect(unarchived.statusCode).toBe(200);
+    expect(unarchived.json()).toMatchObject({ archived: false, enabled: true });
+    expect(unarchived.json().nextRunAt).not.toBeNull();
+
+    const disabled = (await post('/api/tasks', validBody({ name: 'disabled', enabled: false }))).json();
+    await patch(`/api/tasks/${disabled.id}`, { archived: true });
+    expect(disabled.nextRunAt).toBeNull();
+    const restored = await patch(`/api/tasks/${disabled.id}`, { archived: false });
+    expect(restored.statusCode).toBe(200);
+    expect(restored.json()).toMatchObject({ archived: false, enabled: false, nextRunAt: null });
+  });
+
+  it('archiving a running task → 409 TASK_RUNNING and the task stays active; archiving works after the run ends', async () => {
+    const created = (await post('/api/tasks', validBody())).json();
+    expect((await post(`/api/tasks/${created.id}/run`)).statusCode).toBe(202);
+    const arch = await patch(`/api/tasks/${created.id}`, { archived: true });
+    expect(arch.statusCode).toBe(409);
+    expect(arch.json().error.code).toBe('TASK_RUNNING');
+    const stored = h.store.getTask(created.id)!;
+    expect(stored.archived).toBe(false);
+    expect(stored.nextRunAt).not.toBeNull();
+    h.children[0].emitClose(0);
+    const started = Date.now();
+    while (Date.now() - started < 3000 && h.store.listRuns(created.id, 5)[0]?.status === 'running') {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    await h.runner.settle();
+    expect((await patch(`/api/tasks/${created.id}`, { archived: true })).statusCode).toBe(200);
+  });
+
+  it('archived task: POST run → 410 TASK_ARCHIVED (no run created), runs readable, DELETE 204', async () => {
+    const created = (await post('/api/tasks', validBody())).json();
+    await patch(`/api/tasks/${created.id}`, { archived: true });
+    const run = await post(`/api/tasks/${created.id}/run`);
+    expect(run.statusCode).toBe(410);
+    expect(run.json().error.code).toBe('TASK_ARCHIVED');
+    expect(h.store.listRuns(created.id, 10)).toHaveLength(0);
+    const runs = await get(`/api/tasks/${created.id}/runs`);
+    expect(runs.statusCode).toBe(200);
+    expect(runs.json()).toEqual([]);
+    expect((await del(`/api/tasks/${created.id}`)).statusCode).toBe(204);
+    expect((await get(`/api/tasks/${created.id}/runs`)).statusCode).toBe(404);
+  });
+
+  it('archived check precedes TASK_RUNNING on manual run (410 wins)', async () => {
+    const created = (await post('/api/tasks', validBody())).json();
+    await patch(`/api/tasks/${created.id}`, { archived: true });
+    h.store.createRun({
+      id: crypto.randomUUID(), taskId: created.id, trigger: 'schedule', status: 'running',
+      startedAt: '2026-12-29T05:00:00.000Z', finishedAt: null, exitCode: null, commitHash: null,
+      error: null, logPath: path.join(h.home, 'task-logs', 'persisted.log'), pid: 999, pgid: 999,
+    });
+    const run = await post(`/api/tasks/${created.id}/run`);
+    expect(run.statusCode).toBe(410);
+    expect(run.json().error.code).toBe('TASK_ARCHIVED');
+  });
+});
+
+describe('Phase 10c agent probe and constraints (§4.1)', () => {
+  it('GET /api/tasks/agents: 5 items, binary/path present, available === (path !== null)', async () => {
+    const agents = (await get('/api/tasks/agents')).json();
+    expect(agents).toHaveLength(5);
+    for (const agent of agents) {
+      expect(typeof agent.binary).toBe('string');
+      expect(agent.binary.length).toBeGreaterThan(0);
+      expect(agent.path === null || typeof agent.path === 'string').toBe(true);
+      expect(agent.available).toBe(agent.path !== null);
+    }
+    expect(agents.map((agent: { binary: string }) => agent.binary)).toEqual(['pi', 'codebuddy', 'codex', 'claude', 'opencode']);
+    for (const agent of agents) expect(agent.available).toBe(isAgentAvailable(agent.id));
+  });
+
+  it('resolveAgentPath / listAgents: executable found, non-executable file and same-named directory rejected, absolute path', async () => {
+    const dir = await temporaryDirectory();
+    const piPath = path.join(dir, 'pi');
+    fs.writeFileSync(piPath, '#!/bin/sh\n', { mode: 0o755 });
+    fs.chmodSync(piPath, 0o755);
+    const codexPath = path.join(dir, 'codex');
+    fs.writeFileSync(codexPath, '#!/bin/sh\n', { mode: 0o644 });
+    fs.chmodSync(codexPath, 0o644);
+    fs.mkdirSync(path.join(dir, 'claude'), { recursive: true });
+
+    const resolved = resolveAgentPath('pi', dir);
+    expect(resolved).toBe(piPath);
+    expect(resolved!.startsWith('/')).toBe(true);
+    expect(resolveAgentPath('codex', dir)).toBeNull();
+    expect(resolveAgentPath('claude', dir)).toBeNull();
+    expect(resolveAgentPath('opencode', dir)).toBeNull();
+
+    const agents = listAgents(dir);
+    expect(agents).toHaveLength(5);
+    expect(agents.map((agent: { id: string }) => agent.id)).toEqual(['pi', 'codebuddy', 'codex', 'claude', 'opencode']);
+    expect(agents.find((agent: { id: string }) => agent.id === 'pi')).toMatchObject({ binary: 'pi', path: piPath, available: true });
+    expect(agents.find((agent: { id: string }) => agent.id === 'codex')).toMatchObject({ binary: 'codex', path: null, available: false });
+    expect(agents.find((agent: { id: string }) => agent.id === 'claude')).toMatchObject({ binary: 'claude', path: null, available: false });
+    for (const agent of agents) expect(agent.available).toBe(agent.path !== null);
+
+    expect(resolveAgentPath('pi', [path.join(dir, 'nope'), dir].join(path.delimiter))).toBe(piPath);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('empty PATH: POST 422, PATCH switch agent 422, PATCH rename 200, PATCH same agent 200, run 422 without a run, agents all unavailable', async () => {
+    const originalPath = process.env.PATH;
+    const created = (await post('/api/tasks', validBody())).json();
+    const other = (await post('/api/tasks', validBody({ name: 'other' }))).json();
+    try {
+      process.env.PATH = '';
+      const agents = (await get('/api/tasks/agents')).json();
+      expect(agents).toHaveLength(5);
+      for (const agent of agents) {
+        expect(agent.available).toBe(false);
+        expect(agent.path).toBeNull();
+      }
+      const createRes = await post('/api/tasks', validBody({ name: 'nope' }));
+      expect(createRes.statusCode).toBe(422);
+      expect(createRes.json().error.code).toBe('AGENT_NOT_FOUND');
+      expect(h.store.listTasks()).toHaveLength(2);
+
+      const switched = await patch(`/api/tasks/${created.id}`, { agent: 'claude' });
+      expect(switched.statusCode).toBe(422);
+      expect(switched.json().error.code).toBe('AGENT_NOT_FOUND');
+      expect(h.store.getTask(created.id)!.agent).toBe(created.agent);
+
+      const renamed = await patch(`/api/tasks/${created.id}`, { name: '改名' });
+      expect(renamed.statusCode).toBe(200);
+      expect(renamed.json().name).toBe('改名');
+
+      const same = await patch(`/api/tasks/${created.id}`, { agent: created.agent });
+      expect(same.statusCode).toBe(200);
+
+      const run = await post(`/api/tasks/${other.id}/run`);
+      expect(run.statusCode).toBe(422);
+      expect(run.json().error.code).toBe('AGENT_NOT_FOUND');
+      expect(h.store.listRuns(other.id, 10)).toHaveLength(0);
+    } finally {
+      process.env.PATH = originalPath;
+    }
+    expect((await post(`/api/tasks/${other.id}/run`)).statusCode).toBe(202);
   });
 });
