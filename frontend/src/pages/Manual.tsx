@@ -1,6 +1,6 @@
 /*
- * 站内用户手册（Phase 6.1）。
- * 事实来源：仓库根 README.md（§1–§8）+ 应用现有「仓库管理」页 UI；README 更新时请同步本页。
+ * 站内用户手册（Phase 6.1 定稿章节，Phase 11 全量更新内容）。
+ * 事实来源：仓库根 README.md（开头 + §1–§9）+ 应用当前 UI；README 更新时请同步本页。
  * 9 个章节 h2 文案逐字定稿（docs/specs/repo-watch-phase-6.1.md §4），锚点使用 ASCII slug。
  */
 import styles from '../styles/manual.module.css';
@@ -48,7 +48,29 @@ const STORAGE_FILES: Array<{ file: string; description: string }> = [
   { file: 'events.db', description: 'SQLite 索引（id UNIQUE），可从 JSONL 完整幂等重建' },
   { file: 'fp-cache.db', description: '文件指纹缓存（rename 关联用）' },
   { file: 'config.json', description: '仓库注册表 + 云端凭据元数据，权限 600，原子写入' },
+  { file: 'tokens.json', description: '钥匙串不可用时的 token 回退存储，权限 600，原子写入' },
   { file: 'repo-watch.pid', description: '单实例锁（含 pid 与启动时间）' },
+  { file: 'mirrors/', description: '云端仓库本地镜像目录（按需同步）' },
+  { file: 'task-logs/', description: '自动化任务运行日志（API 仅返回尾部 ≤2000 字符）' },
+];
+
+/** 15 款白名单 CLI 智能体（固定顺序，与 README §5 一致）。 */
+const AGENTS: Array<{ id: string; label: string; binary?: string }> = [
+  { id: 'pi', label: 'pi' },
+  { id: 'codebuddy', label: 'CodeBuddy' },
+  { id: 'codex', label: 'Codex' },
+  { id: 'claude', label: 'Claude' },
+  { id: 'opencode', label: 'OpenCode' },
+  { id: 'gemini', label: 'Gemini' },
+  { id: 'cursor-agent', label: 'Cursor Agent' },
+  { id: 'goose', label: 'Goose' },
+  { id: 'grok', label: 'Grok' },
+  { id: 'qoder', label: 'Qoder' },
+  { id: 'aider', label: 'Aider' },
+  { id: 'trae', label: 'Trae', binary: 'traecli' },
+  { id: 'zcode', label: 'ZCode' },
+  { id: 'copilot', label: 'GitHub Copilot' },
+  { id: 'kimi', label: 'Kimi Code' },
 ];
 
 export function Manual() {
@@ -57,7 +79,7 @@ export function Manual() {
       <header className={styles.header}>
         <h1 className={styles.title}>用户手册</h1>
         <p className={styles.lead}>
-          Repo Watch（仓库监控平台）使用说明，内容以仓库根 README 与现有应用界面为准。
+          Repo Watch（仓库监控平台）v1.0.0 使用说明，内容以仓库根 README 与现有应用界面为准。
         </p>
       </header>
 
@@ -67,14 +89,16 @@ export function Manual() {
         </h2>
         <p>
           监控本地仓库与云端仓库（GitHub / GitLab），记录仓库中发生的所有动作：文件新增 / 修改 /
-          删除 / 改名、git commit / push / branch / tag / fetch，以及云端 push / PR / Issue 事件。
+          删除 / 改名、git commit / push / pull / fetch / merge / branch / tag，以及云端 push / PR /
+          Issue 与自动化任务事件。
         </p>
         <p>
           事件在本地以 JSONL 落盘并建立 SQLite 索引，提供本机常驻后端服务与 Web 界面（
           <code>http://127.0.0.1:6500</code>
-          ）查看事件流、浏览仓库文件、预览与下载文件。
+          ）查看实时事件流、浏览仓库文件、预览与下载文件，并支持云端镜像、Webhook 接收、定时自动化任务
+          （内置调度器 + 白名单本地 CLI 智能体）、仓库目录筛选排序、深浅主题与可折叠侧边栏。
         </p>
-        <p className={styles.source}>来源：README 开头</p>
+        <p className={styles.source}>来源：README 开头 + §5</p>
       </section>
 
       <section
@@ -103,6 +127,10 @@ export function Manual() {
           {'\n'}
           <code>npm run build</code>
         </pre>
+        <p>
+          构建后可通过 <code>repo-watch start</code> 或 <code>npm start</code>{' '}
+          启动本机服务，成功后自动打开浏览器；首次使用建议先按「快速上手」注册仓库或配置凭据。
+        </p>
         <p className={styles.source}>来源：README §2</p>
       </section>
 
@@ -151,14 +179,14 @@ export function Manual() {
           数据存储
         </h2>
         <p>
-          数据目录 <code>~/.repository-control/</code>（目录权限 <strong>700</strong>），包含以下 5
-          个文件：
+          数据目录 <code>~/.repository-control/</code>（目录权限 <strong>700</strong>），包含以下 8
+          项文件或目录：
         </p>
         <div className={styles.tableWrap}>
           <table className={styles.table}>
             <thead>
               <tr>
-                <th scope="col">文件</th>
+                <th scope="col">文件 / 目录</th>
                 <th scope="col">说明</th>
               </tr>
             </thead>
@@ -204,8 +232,62 @@ export function Manual() {
             <code>Last-Event-ID</code> 断线补发；生产模式托管 <code>frontend/dist</code> 并支持 SPA
             深链回退。
           </li>
+          <li>
+            <strong>Web 页面总览</strong>：左侧「概览 <code>/</code>」显示事件统计卡片（总事件 /
+            今日 / 文件 / git / 云端 / 仓库数）、仓库列表与 SSE 实时事件流；「仓库目录{' '}
+            <code>/repos</code>」显示全部仓库含已归档；「仓库管理 <code>/manage</code>」负责注册 /
+            扫描 / 凭据 / Webhook；「仓库详情 <code>/repos/:id</code>」展示事件流筛选、文件树、语法高亮
+            预览、下载与 git 历史版本；「用户手册 <code>/manual</code>」即本页。界面支持深色 / 浅色主题
+            持久化与侧边栏折叠，右下角 GitHub Star 提示可关闭（3 天后重现）。
+          </li>
+          <li>
+            <strong>仓库目录筛选与排序</strong>：默认<strong>活跃仓库置顶、已归档置底</strong>；三维
+            筛选（状态：全部 / 活跃 / 已归档；运行状态：全部 / 运行中 / 已停止 / 异常；类型：全部 /
+            本地 / GitHub / GitLab）按 AND 组合且<strong>只显示匹配项</strong>；排序支持默认（活跃优先）、
+            首字母顺序（A→Z）、首字母倒序（Z→A）、时间顺序（早→晚）、时间倒序（晚→早），时间按加入时间；
+            显示 <code>X / Y 个仓库</code>、重置筛选（保留排序）与无匹配空态；点击名称进入详情页。
+          </li>
+          <li>
+            <strong>云端镜像与文件浏览</strong>：云端仓库展示镜像状态（同步中 / 就绪 / 失败）、同步时间
+            与「立即同步」按钮；文件浏览器支持语法高亮预览、下载与按 40 位 SHA 查看 git 历史版本。
+          </li>
+          <li>
+            <strong>自动化总控制台 <code>/automation/console</code></strong>（旧{' '}
+            <code>/tasks</code> 重定向至此）：新建 / 编辑任务（名称、目标仓库、智能体、Prompt、5 段 cron
+            表达式 + 4 预设 + 下次 3 次执行预览），内置「每日 AI 资讯」模板（支持{' '}
+            <code>{'{{date}}'}</code> 当日日期占位符）。任务三态为<strong>已激活 / 未激活 / 已归档</strong>，
+            可启用停用、立即运行、归档 / 取消归档、查看运行记录与日志尾部；运行中不可归档（
+            <code>409 TASK_RUNNING</code>），已归档任务不可运行（<code>410 TASK_ARCHIVED</code>）；
+            重叠到期跳过并记事件，单次超时 30 分钟强杀，停机恢复遗留运行。执行成功后自动{' '}
+            <code>git add -A &amp;&amp; git commit</code>（不 push），提交信息为{' '}
+            <code>chore(task): &lt;名称&gt; — &lt;YYYY-MM-DD HH:mm&gt;</code>，记录{' '}
+            <code>commitHash</code> 并写入 <code>category=task</code> 事件。
+          </li>
+          <li>
+            <strong>智能体面板 <code>/automation/agents</code></strong>：实时检测本机 PATH 中的 15
+            款白名单 CLI 智能体（只探测不执行、不缓存），展示可执行文件、解析路径与状态，提供「刷新检测」
+            与 <code>已检测到 X / N</code> 摘要；创建 / 编辑任务仅能选择已安装智能体，未安装返回{' '}
+            <code>422 AGENT_NOT_FOUND</code>。15 款固定顺序：
+            <ul className={styles.list}>
+              {AGENTS.map((agent) => (
+                <li key={agent.id}>
+                  <code>{agent.id}</code>（{agent.label}
+                  {agent.binary ? `，可执行文件 ${agent.binary}` : ''}）
+                </li>
+              ))}
+            </ul>
+            <strong>Qwen Code 已由 Qoder 替换</strong>（不再支持 <code>qwen</code>）；
+            <code>trae</code> 的可执行文件为 <code>traecli</code>。
+          </li>
+          <li>
+            <strong>Webhook</strong>：在「仓库管理 → Webhook」查看 GitHub（
+            <code>POST /api/webhooks/github</code>）与 GitLab（<code>POST /api/webhooks/gitlab</code>）
+            接收地址，生成 / 轮换密钥（仅生成时一次性明文显示），采用 HMAC-SHA256 签名校验；支持
+            push / PR / Issue 事件，<code>ping</code> 不入库，未匹配已注册仓库返回 200 且不入库；
+            公网隧道只需暴露这两个 webhook 路径。
+          </li>
         </ul>
-        <p className={styles.source}>来源：README §5</p>
+        <p className={styles.source}>来源：README §5 + §6</p>
       </section>
 
       <section
@@ -218,13 +300,15 @@ export function Manual() {
         </h2>
         <ul className={styles.list}>
           <li>
-            云端 token 与 webhook 密钥仅存于<strong>系统钥匙串（macOS）</strong>；不可用时回退 600 权限{' '}
+            云端 token 与 webhook 密钥优先存于<strong>系统钥匙串（macOS）</strong>；不可用时回退 600 权限{' '}
             <code>tokens.json</code>（兼容读取旧 <code>config.json</code>），绝不进入任何响应、日志、错误
-            message 或事件 detail。页面上的 PAT 输入框为密码框，保存后不回显。
+            message 或事件 detail。页面上的 PAT 输入框为密码框，保存后不回显；Webhook 密钥仅生成 /
+            轮换时一次性明文返回。
           </li>
           <li>
-            服务仅绑定 <code>127.0.0.1</code>；Host 白名单 + 修改类请求强制同源 Origin，防 DNS
-            rebinding 与本机 CSRF。
+            服务仅绑定 <code>127.0.0.1</code>；Host 白名单 + 修改类请求强制同源 Origin（
+            <code>/api/webhooks/github</code> 与 <code>/api/webhooks/gitlab</code> 两路径豁免，信任锚为
+            HMAC-SHA256 签名），防 DNS rebinding 与本机 CSRF。
           </li>
           <li>
             路径穿越防护：拒绝绝对路径、<code>..</code>、<code>\</code>、NUL、<code>-</code>{' '}
@@ -238,8 +322,16 @@ export function Manual() {
           <li>
             云端 API 仅访问官方域（<code>api.github.com</code> / <code>gitlab.com</code>），不跟随重定向。
           </li>
+          <li>
+            自动化任务仅能调用<strong>白名单 15 款</strong> CLI 智能体，无自定义命令或 shell 入口；
+            <code>child_process.spawn</code> 始终 <code>shell: false</code>，prompt 仅作为单个 argv
+            元素（位置参数组以 <code>--</code> 终止符隔离）或单个 <code>--flag=&lt;prompt&gt;</code>{' '}
+            元素传递，不拆分、不拼接；智能体探测只做 PATH 文件可执行检查（<code>isFile</code> +{' '}
+            <code>X_OK</code>），不执行任何 CLI。白名单 CLI 以本机用户权限运行且 prompt 不是沙箱，请只
+            调度可信 prompt 与可信仓库。
+          </li>
         </ul>
-        <p className={styles.source}>来源：README §6</p>
+        <p className={styles.source}>来源：README §7</p>
       </section>
 
       <section
@@ -263,7 +355,13 @@ export function Manual() {
         <pre className={styles.codeBlock}>
           <code>npm run ci</code>
         </pre>
-        <p className={styles.source}>来源：README §7 + §8</p>
+        <p>
+          E2E 测试共 6 条（页面加载 / 本地仓库注册 / 主题切换 / 用户手册 9 章 / SSE 事件流 / 代码高亮）：
+        </p>
+        <pre className={styles.codeBlock}>
+          <code>cd e2e &amp;&amp; npx playwright test</code>
+        </pre>
+        <p className={styles.source}>来源：README §8 + §9</p>
       </section>
 
       <section
@@ -289,6 +387,18 @@ export function Manual() {
             <strong>系统钥匙串（macOS）</strong>；不可用时回退 600 权限 <code>tokens.json</code>
             （兼容读取旧 <code>config.json</code>）。
           </li>
+          <li>
+            在「仓库目录」可按状态 / 运行状态 / 类型筛选，并切换活跃优先、首字母或加入时间排序，点击
+            名称进入仓库详情。
+          </li>
+          <li>
+            在「自动化 → 总控制台」新建任务（选择已安装智能体与模板或自定义 cron / Prompt），保存后可
+            立即运行并在运行记录中查看日志尾部与自动提交结果；在「智能体面板」查看本机检测结果。
+          </li>
+          <li>
+            在「仓库管理 → Webhook」生成 / 轮换密钥并填写 GitHub / GitLab 的 Webhook 地址与签名密钥。
+          </li>
+          <li>在右上角设置中切换深色 / 浅色主题与强调色，设置会持久化保存。</li>
         </ol>
 
         <h3>本地路径怎么填</h3>
@@ -335,7 +445,7 @@ export function Manual() {
           PAT 仅存本机<strong>系统钥匙串（macOS）</strong>；不可用时回退 600 权限{' '}
           <code>tokens.json</code>（兼容读取旧 <code>config.json</code>），永不上传，也不会在页面或日志中回显。
         </p>
-        <p className={styles.source}>来源：README §3 / §6 + 应用 UI</p>
+        <p className={styles.source}>来源：README §3 / §7 + 应用 UI</p>
       </section>
     </section>
   );

@@ -29,7 +29,28 @@ const STORAGE_FILES = [
   'events.db',
   'fp-cache.db',
   'config.json',
+  'tokens.json',
   'repo-watch.pid',
+  'mirrors/',
+  'task-logs/',
+];
+
+const AGENT_IDS = [
+  'pi',
+  'codebuddy',
+  'codex',
+  'claude',
+  'opencode',
+  'gemini',
+  'cursor-agent',
+  'goose',
+  'grok',
+  'qoder',
+  'aider',
+  'trae',
+  'zcode',
+  'copilot',
+  'kimi',
 ];
 
 describe('Manual page', () => {
@@ -48,7 +69,7 @@ describe('Manual page', () => {
     expect(h2s.map((el) => el.textContent)).toEqual(CHAPTER_TITLES);
   });
 
-  it('lists the 5 storage files with ASCII slug anchor', () => {
+  it('lists the 8 storage files/directories with ASCII slug anchor', () => {
     render(<Manual />);
     const storage = document.getElementById('manual-storage');
     expect(storage).not.toBeNull();
@@ -79,6 +100,7 @@ describe('Manual page', () => {
     expect(testing).not.toBeNull();
     expect(testing!.textContent).toContain('bash scripts/test.sh');
     expect(testing!.textContent).toContain('npm run ci');
+    expect(testing!.textContent).toContain('cd e2e && npx playwright test');
     const quickstart = document.getElementById('manual-quickstart');
     expect(quickstart!.textContent).toContain('http://127.0.0.1:6500');
     expect(quickstart!.textContent).toContain('仓库管理');
@@ -120,5 +142,62 @@ describe('Manual page', () => {
       expect(text).toContain('兼容读取旧');
       expect(text).not.toContain('600 文件');
     }
+  });
+
+  it('documents all 15 whitelisted agents, agent panel and Qoder replacing Qwen', () => {
+    render(<Manual />);
+    const features = document.getElementById('manual-features');
+    expect(features).not.toBeNull();
+    const text = features!.textContent ?? '';
+    const codes = Array.from(features!.querySelectorAll('code')).map((el) => el.textContent);
+    for (const id of AGENT_IDS) {
+      expect(codes).toContain(id);
+    }
+    expect(AGENT_IDS).toHaveLength(15);
+    expect(text).toContain('智能体面板');
+    expect(text).toContain('traecli');
+    expect(text).toContain('Qoder 替换');
+    expect(text).toContain('422 AGENT_NOT_FOUND');
+    expect(text).toContain('只探测不执行');
+    expect(AGENT_IDS).not.toContain('qwen');
+  });
+
+  it('documents web pages, console, catalog filters/sorting, theme and Star hint', () => {
+    render(<Manual />);
+    const intro = document.getElementById('manual-intro');
+    const features = document.getElementById('manual-features');
+    const quickstart = document.getElementById('manual-quickstart');
+    const text = `${intro!.textContent} ${features!.textContent} ${quickstart!.textContent}`;
+    expect(text).toContain('总控制台');
+    expect(text).toContain('/automation/console');
+    expect(text).toContain('/automation/agents');
+    expect(text).toContain('仓库目录');
+    expect(text).toContain('活跃仓库置顶');
+    expect(text).toContain('首字母顺序');
+    expect(text).toContain('时间倒序');
+    expect(text).toContain('只显示匹配项');
+    expect(text).toContain('每日 AI 资讯');
+    expect(text).toContain('chore(task):');
+    expect(text).toContain('409 TASK_RUNNING');
+    expect(text).toContain('410 TASK_ARCHIVED');
+    expect(text).toContain('主题');
+    expect(text).toContain('Star');
+    expect(text).toContain('3 天后重现');
+    expect(document.getElementById('manual-storage')!.textContent).toContain('mirrors/');
+    expect(document.getElementById('manual-storage')!.textContent).toContain('task-logs/');
+    expect(features!.textContent).toContain('立即同步');
+  });
+
+  it('documents Webhook endpoints and automation security constraints', () => {
+    render(<Manual />);
+    const features = document.getElementById('manual-features');
+    const security = document.getElementById('manual-security');
+    expect(features!.textContent).toContain('POST /api/webhooks/github');
+    expect(features!.textContent).toContain('POST /api/webhooks/gitlab');
+    expect(features!.textContent).toContain('HMAC-SHA256');
+    expect(features!.textContent).toContain('ping');
+    expect(security!.textContent).toContain('shell: false');
+    expect(security!.textContent).toContain('--flag=<prompt>');
+    expect(security!.textContent).toContain('HMAC-SHA256 签名');
   });
 });

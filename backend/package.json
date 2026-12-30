@@ -1,6 +1,6 @@
 {
   "name": "@repo-watch/backend",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "bin": {
     "repo-watch": "dist/cli.js"
@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",
-    "@repo-watch/shared": "0.1.0",
+    "@repo-watch/shared": "1.0.0",
     "better-sqlite3": "^12.11.1",
     "chokidar": "^4.0.3",
     "fastify": "^5.12.10",

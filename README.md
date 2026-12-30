@@ -1,6 +1,6 @@
-# Repo Watch（仓库监控平台）
+# Repo Watch（仓库监控平台）v1.0.0
 
-监控本地仓库与云端仓库（GitHub / GitLab），记录仓库中发生的所有动作：文件新增/修改/删除/改名、git commit / push / branch / tag / fetch，以及云端 push / PR / Issue 事件。事件在本地以 JSONL 落盘并建立 SQLite 索引，提供本机常驻后端服务与 Web 界面（http://127.0.0.1:6500）查看事件流、浏览仓库文件、预览与下载文件。
+本地 + 云端仓库（GitHub / GitLab）监控平台。记录文件新增 / 修改 / 删除 / 改名、git commit / push / pull / fetch / merge / branch / tag，以及云端 push / PR / Issue 与自动化任务事件；事件以 JSONL 落盘并建 SQLite 索引，由本机常驻服务与 Web 界面（`http://127.0.0.1:6500`）提供实时事件流、文件浏览、云端镜像、Webhook 与定时自动化能力。
 
 ## 1. 环境要求
 
@@ -13,6 +13,8 @@
 npm install
 npm run build
 ```
+
+构建完成后可通过 `repo-watch start` 或 `npm start` 启动本机服务（仅监听 `127.0.0.1`，端口固定 **6500**），`start` 成功后自动打开浏览器。
 
 ## 3. CLI 命令
 
@@ -33,9 +35,9 @@ npm run build
 
 ## 4. 数据存储
 
-`~/.repository-control/`（目录权限 **700**）：
+`~/.repository-control/`（目录权限 **700**），共 8 项：
 
-| 文件 | 说明 |
+| 文件 / 目录 | 说明 |
 | --- | --- |
 | `events.jsonl` | 事件原始档案（权威源），只追加，写后 fsync |
 | `events.db` | SQLite 索引（`id` UNIQUE），可从 JSONL 完整幂等重建 |
@@ -43,23 +45,39 @@ npm run build
 | `config.json` | 仓库注册表 + 凭据元数据（迁移成功后不含 token），权限 **600**，原子写入 |
 | `tokens.json` | 钥匙串不可用时的 token 回退存储，权限 **600**，原子写入 |
 | `repo-watch.pid` | 单实例锁（含 pid 与启动时间） |
+| `mirrors/` | 云端仓库本地镜像目录（按需同步） |
+| `task-logs/` | 自动化任务运行日志（每次运行一份，API 仅返回尾部 ≤2000 字符） |
 
-## 5. 功能
+## 5. Web 界面与功能总览
 
-- **本地 fs 监听**（chokidar）：add / modify / delete / rename（指纹 + inode 关联）、200ms 去抖、初始基线不重放历史。
-- **git 轮询（30s）**：commit / branch / tag；push 与 fetch 通过 remote-tracking reflog 的 `update by push` 区分，merge-base 对齐，checkpoint 去重。
-- **云端轮询（5min）**：GitHub / GitLab PAT，ETag + 事件 id checkpoint 去重，限流指数退避（1min → 30min）。
-- **REST API + SSE**：`/api/*` 全端点，SSE 实时推送与 `Last-Event-ID` 断线补发；生产模式托管 `frontend/dist` 并支持 SPA 深链回退。
+侧边栏按「概览 → 仓库目录 → 仓库管理 → 自动化（可折叠分组）→ 手册」排列，支持深色 / 浅色主题（设置中切换并持久化）、侧边栏折叠（仅保留图标与 `aria-label`），右下角提供 GitHub Star 提示（可关闭，关闭 3 天后重现）。
 
-## 6. 安全
+- **监控引擎**：本地 fs 监听（chokidar，add / modify / delete / rename，指纹 + inode 关联、200ms 去抖、初始基线不重放历史）；git 轮询（30s，commit / branch / tag，push 与 fetch 通过 remote-tracking reflog 的 `update by push` 区分，merge-base 对齐，checkpoint 去重）；云端轮询（5min，GitHub / GitLab PAT，ETag + 事件 id checkpoint 去重，限流指数退避 1min → 30min）。
+- **概览 `/`**：事件统计卡片（总事件 / 今日事件 / 文件事件 / Git 事件 / 云端事件 / 仓库数）、仓库列表、最近活动与 SSE 实时事件流。
+- **仓库目录 `/repos`**：查看全部仓库（含已归档），点击名称进入详情。默认**活跃仓库置顶、已归档置底**（同组保持加入顺序）；支持三维筛选（状态：全部 / 活跃 / 已归档；运行状态：全部 / 运行中 / 已停止 / 异常；类型：全部 / 本地 / GitHub / GitLab，AND 组合、只显示匹配项）；5 种排序（默认活跃优先、首字母 A→Z、首字母倒序 Z→A、时间顺序早→晚、时间倒序晚→早，时间按加入时间 `createdAt`）；显示 `X / Y 个仓库` 计数、重置筛选（不改变排序）与无匹配空态。
+- **仓库管理 `/manage`**：注册本地仓库（绝对路径，realpath 规范化）、扫描父目录批量注册；云端凭据（GitHub / GitLab PAT，密码框输入，优先存系统钥匙串，不可用时回退 `tokens.json`，凭据列表 / 删除）；列出云端仓库并添加；Webhook 配置（GitHub / GitLab 接收 URL、生成 / 轮换密钥一次性明文、公网隧道提示）；已注册仓库的活跃 / 已归档列表。
+- **仓库详情 `/repos/:id`**：事件流（实时连接状态 + `Last-Event-ID` 断线补发，支持分类 / 动作 / 时间 / 关键词筛选与分页）、文件浏览器、语法高亮预览、下载、git 历史版本（仅 40 位 SHA）；云端仓库另展示镜像状态（同步中 / 就绪 / 失败）、同步时间与「立即同步」，同步中 / 失败时显示文件列表提示。
+- **自动化（可折叠分组）**：
+  - **总控制台 `/automation/console`**（旧 `/tasks` 自动重定向至此）：新建 / 编辑任务（名称、目标仓库、智能体、5 段 cron 表达式 + 4 个预设 + 下次 3 次执行预览、Prompt、模板），内置「每日 AI 资讯」模板（`{{date}}` 当日日期占位符）；三态 **已激活 / 未激活 / 已归档**，统计与筛选；启用 / 停用、立即运行、归档 / 取消归档、运行记录与日志尾部（`logTail`）。任务运行中不可归档（`409 TASK_RUNNING`），已归档任务不可运行（`410 TASK_ARCHIVED`），调度器重叠到期记 `skipped`、单次超时 30 分钟强杀、重启恢复遗留运行。执行成功（exit 0）后对 git 仓库自动 `git add -A && git commit`，提交信息 `chore(task): <名称> — <YYYY-MM-DD HH:mm>`（不 push），记录 `commitHash` 并写入 `category=task` 事件。
+  - **智能体面板 `/automation/agents`**：实时 PATH 探测白名单 CLI 智能体（只探测不执行、不缓存），展示可执行文件 `binary`、解析路径与已安装状态，`已检测到 X / N` 动态摘要及「刷新检测」。创建 / 编辑任务**仅能选择本机已安装的智能体**，未安装返回 `422 AGENT_NOT_FOUND`。
+  - **15 款白名单智能体**（固定顺序）：`pi`、`codebuddy`（CodeBuddy）、`codex`（Codex）、`claude`（Claude）、`opencode`（OpenCode）、`gemini`（Gemini）、`cursor-agent`（Cursor Agent）、`goose`（Goose）、`grok`（Grok）、`qoder`（Qoder）、`aider`（Aider）、`trae`（Trae，可执行文件 `traecli`）、`zcode`（ZCode）、`copilot`（GitHub Copilot）、`kimi`（Kimi Code）。**Qwen Code 已由 Qoder 替换**，不再支持 `qwen`。
+- **用户手册 `/manual`**：站内 9 章使用说明，与本文档同步。
 
-- 云端 token 与 webhook 密钥优先存于**系统钥匙串（macOS）**（`security -i` 经 stdin 传值，不进入进程参数）。迁移成功时 `config.json` 不含任何 secret；若钥匙串不可用或迁移跳过，旧 token 暂留 `config.json`（**600**），新 token 写入 `tokens.json`（**600**，原子写入）。token 绝不进入任何响应、日志、错误 message 或事件 detail。
-- 服务仅绑定 **`127.0.0.1`**；Host 白名单 + 修改类请求强制同源 Origin，防 DNS rebinding 与本机 CSRF。
+## 6. HTTP API / SSE / Webhook
+
+- REST `/api/*` 提供仓库、事件、文件、云端凭据 / 镜像、Webhook 配置与自动化任务接口；SSE `/api/events/stream` 支持 `Last-Event-ID` 断线补发与分类 / 动作 / 时间 / 关键词过滤；生产模式托管 `frontend/dist` 并支持 SPA 深链回退。
+- Webhook 接收端点：`POST /api/webhooks/github`、`POST /api/webhooks/gitlab`；HMAC-SHA256 签名校验，支持 push / PR / Issue 等云端事件；`ping` 不入库，未匹配已注册仓库返回 `200` 且不入库。两个 webhook 路径豁免同源 `Origin` 校验（其余修改类 POST / PATCH / DELETE 仍强制同源 Origin）。公网隧道只需暴露这两个 webhook 路径；密钥在「仓库管理 → Webhook」生成 / 轮换，仅生成时一次性明文显示。
+
+## 7. 安全
+
+- 云端 token 与 webhook 密钥优先存于**系统钥匙串（macOS）**（`security -i` 经 stdin 传值，不进入进程参数）。迁移成功时 `config.json` 不含任何 secret；若钥匙串不可用或迁移跳过，旧 token 暂留 `config.json`（**600**），新 token 写入 `tokens.json`（**600**，原子写入）。token 绝不进入任何响应、日志、错误 message 或事件 detail；Webhook 密钥仅在生成 / 轮换时一次性明文返回。
+- 服务仅绑定 **`127.0.0.1`**；Host 白名单 + 修改类请求强制同源 Origin（webhook 两路径除外，其信任锚为 HMAC 签名），防 DNS rebinding 与本机 CSRF。
 - 路径穿越防护：拒绝绝对路径、`..`、`\`、NUL、`-` 开头、`.git/` 及符号链接逃逸；git 历史版本走 git tree 校验，ref 仅接受 40 位 SHA。
 - 预览 MIME 白名单（文本一律 `text/plain`、图片、PDF，禁 SVG），`nosniff` + `CSP sandbox`；下载走 `attachment`。
-- 云端 API 仅访问官方域（api.github.com / gitlab.com），不跟随重定向。
+- 云端 API 仅访问官方域（`api.github.com` / `gitlab.com`），不跟随重定向。
+- 自动化仅允许白名单 **15 款** CLI 智能体，无自定义命令 / shell 入口；`child_process.spawn` 始终 `shell: false`，prompt 仅作为单个 argv 元素（位置参数组以 `--` 终止符隔离）或单个 `--flag=<prompt>` 元素传递，不拆分、不拼接 shell。智能体探测只做 PATH 文件可执行检查（`isFile` + `X_OK`），不执行任何 CLI；日志不含环境变量与 token，但白名单 CLI 以本机用户权限运行且 prompt 不是沙箱，请只调度可信 prompt 与可信仓库。
 
-## 7. 固定测试脚本（唯一验收入口）
+## 8. 固定测试脚本（唯一验收入口）
 
 ```bash
 bash scripts/test.sh
@@ -71,10 +89,18 @@ bash scripts/test.sh
 shasum -a 256 scripts/test.sh > scripts/test.sh.sha256
 ```
 
-## 8. 测试
+## 9. 测试与开发
 
 ```bash
 npm run ci
 ```
 
 聚合所有 workspace（shared / backend / frontend）的 lint、typecheck、test、build。
+
+E2E（6 条：页面加载 / 本地仓库注册 / 主题切换 / 用户手册 9 章 / SSE 事件流 / 代码高亮）：
+
+```bash
+cd e2e && npx playwright test
+```
+
+各阶段 spec 与验收记录见 [`docs/specs/`](docs/specs/) 与 `docs/acceptance-phase-*.md`。
