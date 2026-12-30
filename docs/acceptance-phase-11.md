@@ -17,7 +17,7 @@
 | 7 | 版本号统一 1.0.0 | ✅ root / shared / backend / frontend `package.json` version 均 `1.0.0`（无 0.1.0）；`backend/package.json` `@repo-watch/shared` = `1.0.0`，`frontend` 保持 `"*"`；`package-lock.json` 仅 6 个字段（12 +/- 行）变化：顶层 version、`packages[""].version`、`packages["backend"].version`、`packages["backend"].dependencies["@repo-watch/shared"]`、`packages["frontend"].version`、`packages["shared"].version`；唯一残留 `"version": "0.1.0"` 位于 `node_modules/yocto-queue` 第 6739 行（未改第三方依赖）；`git diff --numstat package-lock.json` = `6 6` |
 | 8 | 改动边界 | ✅ 仅 `README.md`、`frontend/src/pages/Manual.tsx`、`frontend/test/manual.test.tsx`、4 个 `package.json`、`package-lock.json`、`docs/specs/repo-watch-phase-11.md`、`docs/acceptance-phase-11.md`；`scripts/test.sh`、`e2e/**`、`backend/src/**`、`shared/src/**`、其他 `frontend/src/**` 与既有测试未改 |
 | 9 | 浏览器走查（Playwright Chromium，重启 daemon pid 60966 后） | ✅ `/manual`：h1 用户手册、9 个 h2 精确顺序、9 个锚点；正文包含 15 款/Qoder/Trae/traecli/ZCode/GitHub Copilot/Kimi Code/Qwen 已替换说明/task-logs/、mirrors/、tokens.json、events.db、`/api/webhooks/github`、`/api/webhooks/gitlab`、总控制台、智能体面板、仓库目录、Star、主题、shell、scripts/test.sh、npm run ci、playwright；无控制台/页面错误；`/` 概览统计卡片可见 |
-| 10 | v1.0.0 Release | ✅ commit + push main；tag `v1.0.0` 并 push；`gh release create v1.0.0` 成功；`gh release view v1.0.0` 核对 URL 与 tag |
+| 10 | v1.0.0 Release | ✅ commit `5e016d1` + push main；annotated tag `v1.0.0`（tag 对象 `5aa9df4`）并 push；`gh release create v1.0.0` 成功；`gh release view v1.0.0` 核对：`Repo Watch v1.0.0` / Latest / tag `v1.0.0` / URL https://github.com/05ca2/RepoWatch/releases/tag/v1.0.0 |
 
 ## 结论
 
