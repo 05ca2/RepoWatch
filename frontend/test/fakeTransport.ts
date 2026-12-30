@@ -258,8 +258,12 @@ const DEFAULT_TASK_AGENTS: TaskAgentInfo[] = [
   },
   { id: 'goose', label: 'Goose', binary: 'goose', path: '/usr/local/bin/goose', available: true },
   { id: 'grok', label: 'Grok', binary: 'grok', path: '/usr/local/bin/grok', available: true },
-  { id: 'qwen', label: 'Qwen Code', binary: 'qwen', path: null, available: false },
+  { id: 'qoder', label: 'Qoder', binary: 'qoder', path: null, available: false },
   { id: 'aider', label: 'Aider', binary: 'aider', path: null, available: false },
+  { id: 'trae', label: 'Trae', binary: 'traecli', path: null, available: false },
+  { id: 'zcode', label: 'ZCode', binary: 'zcode', path: null, available: false },
+  { id: 'copilot', label: 'GitHub Copilot', binary: 'copilot', path: null, available: false },
+  { id: 'kimi', label: 'Kimi Code', binary: 'kimi', path: null, available: false },
 ];
 
 /**

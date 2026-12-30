@@ -546,8 +546,9 @@ describe('Tasks / Phase 10b + 10c 总控制台', () => {
     expect(within(select).getAllByRole('option').map((option) => option.getAttribute('value'))).toEqual([
       'pi', 'codebuddy', 'codex', 'opencode', 'gemini', 'cursor-agent', 'goose', 'grok',
     ]);
-    expect(within(select).queryByRole('option', { name: /Qwen/ })).not.toBeInTheDocument();
-    expect(within(select).queryByRole('option', { name: /Aider/ })).not.toBeInTheDocument();
+    for (const label of ['Claude', 'Aider', 'Qoder', 'Trae', 'ZCode', 'GitHub Copilot', 'Kimi Code', 'Qwen']) {
+      expect(within(select).queryByRole('option', { name: new RegExp(label) })).not.toBeInTheDocument();
+    }
     expect(select).toHaveValue('pi');
 
     await user.selectOptions(select, 'codex');
@@ -573,8 +574,12 @@ describe('Tasks / Phase 10b + 10c 总控制台', () => {
       },
       { id: 'goose', label: 'Goose', binary: 'goose', path: null, available: false },
       { id: 'grok', label: 'Grok', binary: 'grok', path: null, available: false },
-      { id: 'qwen', label: 'Qwen Code', binary: 'qwen', path: null, available: false },
+      { id: 'qoder', label: 'Qoder', binary: 'qoder', path: null, available: false },
       { id: 'aider', label: 'Aider', binary: 'aider', path: null, available: false },
+      { id: 'trae', label: 'Trae', binary: 'traecli', path: null, available: false },
+      { id: 'zcode', label: 'ZCode', binary: 'zcode', path: null, available: false },
+      { id: 'copilot', label: 'GitHub Copilot', binary: 'copilot', path: null, available: false },
+      { id: 'kimi', label: 'Kimi Code', binary: 'kimi', path: null, available: false },
     ];
     renderTasks(createFakeTransport({ taskAgents }));
 

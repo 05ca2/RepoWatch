@@ -154,7 +154,7 @@ describe('Phase 10b task scheduling (§5.3)', () => {
       makeTask({ agent, prompt: '--help - 今日资讯', name: `agent-${agent}`, nextRunAt: new Date(clock.getTime() - index).toISOString() });
     }
     await scheduler.tick();
-    expect(spawned).toHaveLength(11);
+    expect(spawned).toHaveLength(15);
     const byBin = Object.fromEntries(spawned.map(entry => [entry.bin, entry.args]));
 
     // A. positional groups: [...prefix, '--', prompt] — prompt last, after the terminator.
@@ -165,6 +165,8 @@ describe('Phase 10b task scheduling (§5.3)', () => {
       claude: ['-p', '--dangerously-skip-permissions', '--'],
       opencode: ['run', '--'],
       'cursor-agent': ['-p', '--force', '--'],
+      qoder: ['-p', '--dangerously-skip-permissions', '--'],
+      traecli: ['exec', '--dangerously-bypass-approvals-and-sandbox', '--'], // id trae, binary traecli
     };
     for (const [id, prefix] of Object.entries(positional)) {
       const args = byBin[id];
@@ -177,12 +179,16 @@ describe('Phase 10b task scheduling (§5.3)', () => {
     expect(byBin.gemini).toEqual(['--yolo', '--prompt=--help - 今日资讯']);
     expect(byBin.goose).toEqual(['run', '--no-session', '--text=--help - 今日资讯']);
     expect(byBin.grok).toEqual(['--always-approve', '--single=--help - 今日资讯']);
-    expect(byBin.qwen).toEqual(['--yolo', '--prompt=--help - 今日资讯']);
     expect(byBin.aider).toEqual(['--yes-always', '--no-auto-commits', '--no-pretty', '--message=--help - 今日资讯']);
-    for (const id of ['gemini', 'goose', 'grok', 'qwen', 'aider']) {
+    expect(byBin.zcode).toEqual(['--mode', 'yolo', '--prompt=--help - 今日资讯']);
+    expect(byBin.copilot).toEqual(['--allow-all', '--no-ask-user', '--prompt=--help - 今日资讯']);
+    expect(byBin.kimi).toEqual(['--prompt=--help - 今日资讯']);
+    for (const id of ['gemini', 'goose', 'grok', 'aider', 'zcode', 'copilot', 'kimi']) {
       expect(byBin[id].some(arg => arg === '--help - 今日资讯')).toBe(false); // never a bare prompt
       expect(byBin[id].some(arg => arg.endsWith('=--help - 今日资讯'))).toBe(true);
     }
+    // qwen is gone from the whitelist entirely
+    expect(byBin.qwen).toBeUndefined();
   });
 });
 

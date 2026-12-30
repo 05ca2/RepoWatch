@@ -3,7 +3,7 @@ import path from 'node:path';
 import { AgentIdSchema, type AgentId, type TaskAgentInfo } from '@repo-watch/shared';
 
 /**
- * Phase 10b/10d §3.2: the ONLY agents that may be executed. Fixed table — no
+ * Phase 10b/10d/10e §3.2: the ONLY agents that may be executed. Fixed table — no
  * arbitrary command/args entry point. Positional groups use the `--` end-of-
 options
  * terminator so a prompt that starts with `-` is always treated as data;
@@ -18,36 +18,39 @@ export interface AgentSpec {
   prefix?: string[];
   /** Embedded-flag agents: prompt is passed as a single `--flag=<prompt>` element. */
   promptFlag?: string;
+  /** Fixed flags placed before the prompt flag (embedded groups only). */
+  leading?: string[];
 }
 
 export const AGENT_SPECS: Record<AgentId, AgentSpec> = {
-  // A. positional groups (unchanged from 10b, plus cursor-agent)
+  // A. positional groups (unchanged from 10b/10d, plus qoder & trae)
   pi: { id: 'pi', label: 'pi', bin: 'pi', prefix: ['--print', '--no-session', '--'] },
   codebuddy: { id: 'codebuddy', label: 'CodeBuddy', bin: 'codebuddy', prefix: ['-p', '--dangerously-skip-permissions', '--'] },
   codex: { id: 'codex', label: 'Codex', bin: 'codex', prefix: ['exec', '--dangerously-bypass-approvals-and-sandbox', '--'] },
   claude: { id: 'claude', label: 'Claude', bin: 'claude', prefix: ['-p', '--dangerously-skip-permissions', '--'] },
   opencode: { id: 'opencode', label: 'OpenCode', bin: 'opencode', prefix: ['run', '--'] },
   ['cursor-agent']: { id: 'cursor-agent', label: 'Cursor Agent', bin: 'cursor-agent', prefix: ['-p', '--force', '--'] },
+  qoder: { id: 'qoder', label: 'Qoder', bin: 'qoder', prefix: ['-p', '--dangerously-skip-permissions', '--'] },
+  trae: { id: 'trae', label: 'Trae', bin: 'traecli', prefix: ['exec', '--dangerously-bypass-approvals-and-sandbox', '--'] },
   // B. embedded-flag groups (prompt as a single --flag=<prompt> argv element)
-  gemini: { id: 'gemini', label: 'Gemini', bin: 'gemini', promptFlag: '--prompt' },
-  goose: { id: 'goose', label: 'Goose', bin: 'goose', promptFlag: '--text' },
-  grok: { id: 'grok', label: 'Grok', bin: 'grok', promptFlag: '--single' },
-  qwen: { id: 'qwen', label: 'Qwen Code', bin: 'qwen', promptFlag: '--prompt' },
-  aider: { id: 'aider', label: 'Aider', bin: 'aider', promptFlag: '--message' },
+  gemini: { id: 'gemini', label: 'Gemini', bin: 'gemini', leading: ['--yolo'], promptFlag: '--prompt' },
+  goose: { id: 'goose', label: 'Goose', bin: 'goose', leading: ['run', '--no-session'], promptFlag: '--text' },
+  grok: { id: 'grok', label: 'Grok', bin: 'grok', leading: ['--always-approve'], promptFlag: '--single' },
+  zcode: { id: 'zcode', label: 'ZCode', bin: 'zcode', leading: ['--mode', 'yolo'], promptFlag: '--prompt' },
+  copilot: { id: 'copilot', label: 'GitHub Copilot', bin: 'copilot', leading: ['--allow-all', '--no-ask-user'], promptFlag: '--prompt' },
+  kimi: { id: 'kimi', label: 'Kimi Code', bin: 'kimi', leading: [], promptFlag: '--prompt' },
+  aider: { id: 'aider', label: 'Aider', bin: 'aider', leading: ['--yes-always', '--no-auto-commits', '--no-pretty'], promptFlag: '--message' },
 };
 
 export const AGENT_IDS = AgentIdSchema.options;
 
 /** Build the argv for an agent run (never shell, never split the prompt).
- * Positional: [...prefix, prompt] — the prefix ends with `--` so a leading-dash
- * prompt stays data. Embedded: [...flags, `--flag=<prompt>`]. */
+ * Data-driven (10e): positional → [...prefix, prompt]; embedded → [...leading, `--flag=<prompt>`]. */
 export function buildAgentArgs(id: AgentId, prompt: string): string[] {
   const spec = AGENT_SPECS[id];
   if (!spec) throw new Error('VALIDATION_FAILED');
   if (spec.promptFlag !== undefined) {
-    // aider prepends extra fixed flags before the prompt flag.
-    const leading = spec.id === 'aider' ? ['--yes-always', '--no-auto-commits', '--no-pretty'] : spec.id === 'goose' ? ['run', '--no-session'] : spec.id === 'gemini' || spec.id === 'qwen' ? ['--yolo'] : spec.id === 'grok' ? ['--always-approve'] : [];
-    return [...leading, `${spec.promptFlag}=${prompt}`];
+    return [...(spec.leading ?? []), `${spec.promptFlag}=${prompt}`];
   }
   return [...(spec.prefix ?? []), prompt];
 }
@@ -77,7 +80,7 @@ export function isAgentAvailable(id: AgentId, pathEnv: string = process.env.PATH
   return resolveAgentPath(id, pathEnv) !== null;
 }
 
-/** Live probe of the 5 whitelisted agents (no cache, reads process.env.PATH each call). */
+/** Live probe of the 15 whitelisted agents (no cache, reads process.env.PATH each call). */
 export function listAgents(pathEnv: string = process.env.PATH ?? ''): TaskAgentInfo[] {
   return AGENT_IDS.map(id => {
     const resolved = resolveAgentPath(id, pathEnv);

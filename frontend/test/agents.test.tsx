@@ -17,8 +17,9 @@ describe('Agents panel / Phase 10c + 10d', () => {
     renderAgents();
 
     expect(screen.getByRole('heading', { level: 1, name: '智能体面板' })).toBeInTheDocument();
-    expect(await screen.findByTestId('agents-summary')).toHaveTextContent('已检测到 8 / 11');
+    expect(await screen.findByTestId('agents-summary')).toHaveTextContent('已检测到 8 / 15');
     expect(screen.getByTestId('agents-checked-at')).toHaveTextContent('检测时间：');
+    expect(screen.queryByTestId('agent-card-qwen')).not.toBeInTheDocument();
 
     const expected: Array<[string, string, string, boolean]> = [
       ['pi', 'pi', 'pi', true],
@@ -30,8 +31,12 @@ describe('Agents panel / Phase 10c + 10d', () => {
       ['cursor-agent', 'Cursor Agent', 'cursor-agent', true],
       ['goose', 'Goose', 'goose', true],
       ['grok', 'Grok', 'grok', true],
-      ['qwen', 'Qwen Code', 'qwen', false],
+      ['qoder', 'Qoder', 'qoder', false],
       ['aider', 'Aider', 'aider', false],
+      ['trae', 'Trae', 'traecli', false],
+      ['zcode', 'ZCode', 'zcode', false],
+      ['copilot', 'GitHub Copilot', 'copilot', false],
+      ['kimi', 'Kimi Code', 'kimi', false],
     ];
     for (const [id, label, binary, available] of expected) {
       const card = screen.getByTestId(`agent-card-${id}`);
@@ -77,7 +82,7 @@ describe('Agents panel / Phase 10c + 10d', () => {
     expect(await screen.findByTestId('agents-error')).toHaveTextContent('服务内部错误');
   });
 
-  it('shows zero detected agents out of 11 when none are installed', async () => {
+  it('shows zero detected agents out of 15 when none are installed', async () => {
     const taskAgents: TaskAgentInfo[] = [
       { id: 'pi', label: 'pi', binary: 'pi', path: null, available: false },
       { id: 'codebuddy', label: 'CodeBuddy', binary: 'codebuddy', path: null, available: false },
@@ -88,13 +93,18 @@ describe('Agents panel / Phase 10c + 10d', () => {
       { id: 'cursor-agent', label: 'Cursor Agent', binary: 'cursor-agent', path: null, available: false },
       { id: 'goose', label: 'Goose', binary: 'goose', path: null, available: false },
       { id: 'grok', label: 'Grok', binary: 'grok', path: null, available: false },
-      { id: 'qwen', label: 'Qwen Code', binary: 'qwen', path: null, available: false },
+      { id: 'qoder', label: 'Qoder', binary: 'qoder', path: null, available: false },
       { id: 'aider', label: 'Aider', binary: 'aider', path: null, available: false },
+      { id: 'trae', label: 'Trae', binary: 'traecli', path: null, available: false },
+      { id: 'zcode', label: 'ZCode', binary: 'zcode', path: null, available: false },
+      { id: 'copilot', label: 'GitHub Copilot', binary: 'copilot', path: null, available: false },
+      { id: 'kimi', label: 'Kimi Code', binary: 'kimi', path: null, available: false },
     ];
     renderAgents(createFakeTransport({ taskAgents }));
 
-    expect(await screen.findByTestId('agents-summary')).toHaveTextContent('已检测到 0 / 11');
+    expect(await screen.findByTestId('agents-summary')).toHaveTextContent('已检测到 0 / 15');
     expect(screen.getByTestId('agent-card-claude')).toHaveAttribute('data-available', 'false');
     expect(screen.getByTestId('agent-card-cursor-agent')).toHaveAttribute('data-available', 'false');
+    expect(screen.getByTestId('agent-card-trae')).toHaveAttribute('data-available', 'false');
   });
 });

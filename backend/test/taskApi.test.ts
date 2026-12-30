@@ -177,7 +177,7 @@ describe('Phase 10b task CRUD API (§5.2)', () => {
     expect(templates[0].prompt).toContain('news/{{date}}.md');
   });
 
-  it('GET /api/tasks/agents lists the 11 whitelisted agents with truthful availability (§4.1)', async () => {
+  it('GET /api/tasks/agents lists the 15 whitelisted agents with truthful availability (§4.1)', async () => {
     const agents = (await get('/api/tasks/agents')).json();
     expect(agents.map((agent: { id: string }) => agent.id)).toEqual(AGENT_IDS);
     for (const agent of agents) {
@@ -186,6 +186,7 @@ describe('Phase 10b task CRUD API (§5.2)', () => {
     }
     expect(agents.find((agent: { id: string }) => agent.id === 'claude').available).toBe(isAgentAvailable('claude'));
     expect(agents.find((agent: { id: string }) => agent.id === 'gemini').available).toBe(isAgentAvailable('gemini'));
+    expect(agents.find((agent: { id: string }) => agent.id === 'qoder').available).toBe(isAgentAvailable('qoder'));
   });
 
   it('GET /api/tasks/cron/preview: valid → next ISO times, invalid → 400, unsatisfiable → 200 {next:[]}', async () => {
@@ -374,7 +375,7 @@ describe('Phase 10c archived task API rules (§4.1)', () => {
 describe('Phase 10c agent probe and constraints (§4.1)', () => {
   it('GET /api/tasks/agents: 5 items, binary/path present, available === (path !== null)', async () => {
     const agents = (await get('/api/tasks/agents')).json();
-    expect(agents).toHaveLength(11);
+    expect(agents).toHaveLength(15);
     for (const agent of agents) {
       expect(typeof agent.binary).toBe('string');
       expect(agent.binary.length).toBeGreaterThan(0);
@@ -382,8 +383,9 @@ describe('Phase 10c agent probe and constraints (§4.1)', () => {
       expect(agent.available).toBe(agent.path !== null);
     }
     expect(agents.map((agent: { binary: string }) => agent.binary))
-      .toEqual(['pi', 'codebuddy', 'codex', 'claude', 'opencode', 'gemini', 'cursor-agent', 'goose', 'grok', 'qwen', 'aider']);
+      .toEqual(['pi', 'codebuddy', 'codex', 'claude', 'opencode', 'gemini', 'cursor-agent', 'goose', 'grok', 'qoder', 'aider', 'traecli', 'zcode', 'copilot', 'kimi']);
     for (const agent of agents) expect(agent.available).toBe(isAgentAvailable(agent.id));
+    expect(agents.find((agent: { id: string }) => agent.id === 'qwen')).toBeUndefined();
   });
 
   it('resolveAgentPath / listAgents: executable found, non-executable file and same-named directory rejected, absolute path', async () => {
@@ -412,9 +414,26 @@ describe('Phase 10c agent probe and constraints (§4.1)', () => {
     const cursorPath = path.join(dir, 'cursor-agent');
     fs.writeFileSync(cursorPath, '#!/bin/sh\n', { mode: 0o644 });
     fs.chmodSync(cursorPath, 0o644);
+    // 10e new binaries
+    const qoderPath = path.join(dir, 'qoder');
+    fs.writeFileSync(qoderPath, '#!/bin/sh\n', { mode: 0o755 });
+    fs.chmodSync(qoderPath, 0o755);
+    const zcodePath = path.join(dir, 'zcode');
+    fs.writeFileSync(zcodePath, '#!/bin/sh\n', { mode: 0o755 });
+    fs.chmodSync(zcodePath, 0o755);
+    const copilotPath = path.join(dir, 'copilot');
+    fs.writeFileSync(copilotPath, '#!/bin/sh\n', { mode: 0o755 });
+    fs.chmodSync(copilotPath, 0o755);
+    const kimiPath = path.join(dir, 'kimi');
+    fs.writeFileSync(kimiPath, '#!/bin/sh\n', { mode: 0o755 });
+    fs.chmodSync(kimiPath, 0o755);
+    const traecliPath = path.join(dir, 'traecli');
+    fs.writeFileSync(traecliPath, '#!/bin/sh\n', { mode: 0o755 });
+    fs.chmodSync(traecliPath, 0o755);
+    fs.mkdirSync(path.join(dir, 'trae'), { recursive: true }); // id trae probes binary traecli, not trae/
 
     const agents = listAgents(dir);
-    expect(agents).toHaveLength(11);
+    expect(agents).toHaveLength(15);
     expect(agents.map((agent: { id: string }) => agent.id)).toEqual(AGENT_IDS);
     expect(agents.find((agent: { id: string }) => agent.id === 'pi')).toMatchObject({ binary: 'pi', path: piPath, available: true });
     expect(agents.find((agent: { id: string }) => agent.id === 'codex')).toMatchObject({ binary: 'codex', path: null, available: false });
@@ -422,10 +441,17 @@ describe('Phase 10c agent probe and constraints (§4.1)', () => {
     expect(agents.find((agent: { id: string }) => agent.id === 'gemini')).toMatchObject({ binary: 'gemini', path: geminiPath, available: true });
     expect(agents.find((agent: { id: string }) => agent.id === 'goose')).toMatchObject({ binary: 'goose', path: goosePath, available: true });
     expect(agents.find((agent: { id: string }) => agent.id === 'cursor-agent')).toMatchObject({ binary: 'cursor-agent', path: null, available: false });
+    expect(agents.find((agent: { id: string }) => agent.id === 'qoder')).toMatchObject({ binary: 'qoder', path: qoderPath, available: true });
+    expect(agents.find((agent: { id: string }) => agent.id === 'zcode')).toMatchObject({ binary: 'zcode', path: zcodePath, available: true });
+    expect(agents.find((agent: { id: string }) => agent.id === 'copilot')).toMatchObject({ binary: 'copilot', path: copilotPath, available: true });
+    expect(agents.find((agent: { id: string }) => agent.id === 'kimi')).toMatchObject({ binary: 'kimi', path: kimiPath, available: true });
+    expect(agents.find((agent: { id: string }) => agent.id === 'trae')).toMatchObject({ binary: 'traecli', path: traecliPath, available: true });
     for (const agent of agents) expect(agent.available).toBe(agent.path !== null);
     // non-executable cursor-agent resolves to null via resolveAgentPath too
     expect(resolveAgentPath('cursor-agent', dir)).toBeNull();
     expect(resolveAgentPath('gemini', dir)).toBe(geminiPath);
+    expect(resolveAgentPath('trae', dir)).toBe(traecliPath); // trae dir does not count, traecli does
+    expect(resolveAgentPath('qwen' as never, dir)).toBeNull(); // removed agent never resolves
 
     expect(resolveAgentPath('pi', [path.join(dir, 'nope'), dir].join(path.delimiter))).toBe(piPath);
     fs.rmSync(dir, { recursive: true, force: true });
@@ -438,20 +464,41 @@ describe('Phase 10c agent probe and constraints (§4.1)', () => {
     try {
       process.env.PATH = '';
       const agents = (await get('/api/tasks/agents')).json();
-      expect(agents).toHaveLength(11);
+      expect(agents).toHaveLength(15);
       for (const agent of agents) {
         expect(agent.available).toBe(false);
         expect(agent.path).toBeNull();
       }
+      expect(agents.find((agent: { id: string }) => agent.id === 'qwen')).toBeUndefined();
       const createRes = await post('/api/tasks', validBody({ name: 'nope' }));
       expect(createRes.statusCode).toBe(422);
       expect(createRes.json().error.code).toBe('AGENT_NOT_FOUND');
+      // removed agent qwen → schema 400
+      const qwenRes = await post('/api/tasks', validBody({ name: 'qwen gone', agent: 'qwen' }));
+      expect(qwenRes.statusCode).toBe(400);
+      expect(qwenRes.json().error.code).toBe('VALIDATION_FAILED');
+      // every new 10e agent unavailable on empty PATH → 422
+      for (const newAgent of ['trae', 'zcode', 'qoder', 'copilot', 'kimi'] as const) {
+        const res = await post('/api/tasks', validBody({ name: `nope-${newAgent}`, agent: newAgent }));
+        expect(res.statusCode).toBe(422);
+        expect(res.json().error.code).toBe('AGENT_NOT_FOUND');
+      }
       expect(h.store.listTasks()).toHaveLength(2);
 
       const switched = await patch(`/api/tasks/${created.id}`, { agent: 'gemini' });
       expect(switched.statusCode).toBe(422);
       expect(switched.json().error.code).toBe('AGENT_NOT_FOUND');
       expect(h.store.getTask(created.id)!.agent).toBe(created.agent);
+      // each new 10e agent is unavailable on empty PATH → 422
+      for (const newAgent of ['trae', 'zcode', 'qoder', 'copilot', 'kimi'] as const) {
+        const res = await patch(`/api/tasks/${created.id}`, { agent: newAgent });
+        expect(res.statusCode).toBe(422);
+        expect(res.json().error.code).toBe('AGENT_NOT_FOUND');
+      }
+      // qwen left the whitelist → zod schema 400 (not AGENT_NOT_FOUND)
+      const qwenSwitch = await patch(`/api/tasks/${created.id}`, { agent: 'qwen' });
+      expect(qwenSwitch.statusCode).toBe(400);
+      expect(qwenSwitch.json().error.code).toBe('VALIDATION_FAILED');
 
       const renamed = await patch(`/api/tasks/${created.id}`, { name: '改名' });
       expect(renamed.statusCode).toBe(200);
@@ -468,6 +515,49 @@ describe('Phase 10c agent probe and constraints (§4.1)', () => {
       process.env.PATH = originalPath;
     }
     expect((await post(`/api/tasks/${other.id}/run`)).statusCode).toBe(202);
+  });
+});
+
+describe('Phase 10e legacy qwen rows and qoder install (§4.1)', () => {
+  it('legacy qwen row: raw insert + list/get do not crash (codex non-blocking suggestion)', async () => {
+    // A historical qwen row (created before 10e removed the agent) must not break reads.
+    h.db.db.prepare(`INSERT INTO tasks
+      (id,name,repo_id,agent,prompt,cron,template_id,enabled,archived,created_at,updated_at,next_run_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run('task-legacy-qwen', '旧 qwen 任务', h.repoId, 'qwen', '旧提示词', '0 8 * * *', null, 1, 0,
+        '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z', null);
+    const listed = h.store.listTasks();
+    expect(listed.find(task => task.id === 'task-legacy-qwen')).toBeTruthy(); // raw read, no throw
+    expect(h.store.getTask('task-legacy-qwen')!.name).toBe('旧 qwen 任务');
+    const list = (await get('/api/tasks')).json();
+    expect(list.find((task: { id: string }) => task.id === 'task-legacy-qwen')).toBeTruthy(); // API read ok
+    const runs = await get('/api/tasks/task-legacy-qwen/runs');
+    expect(runs.statusCode).toBe(200);
+    const deleted = await del('/api/tasks/task-legacy-qwen');
+    expect(deleted.statusCode).toBe(204); // DELETE by id works regardless of agent validity
+  });
+
+  it('executable qoder on PATH: POST agent:qoder → 201 archived:false, run → 202; restores PATH', async () => {
+    const dir = await temporaryDirectory();
+    const qoderPath = path.join(dir, 'qoder');
+    fs.writeFileSync(qoderPath, '#!/bin/sh\n', { mode: 0o755 });
+    fs.chmodSync(qoderPath, 0o755);
+    const originalPath = process.env.PATH;
+    process.env.PATH = dir;
+    try {
+      const created = await post('/api/tasks', validBody({ name: 'qoder task', agent: 'qoder' }));
+      expect(created.statusCode).toBe(201);
+      expect(created.json()).toMatchObject({ agent: 'qoder', archived: false });
+      expect(created.json().nextRunAt).not.toBeNull();
+      const run = await post(`/api/tasks/${created.json().id}/run`);
+      expect(run.statusCode).toBe(202);
+      expect(h.store.listRuns(created.json().id, 10)).toHaveLength(1);
+      const deleted = await del(`/api/tasks/${created.json().id}`);
+      expect(deleted.statusCode).toBe(204);
+    } finally {
+      process.env.PATH = originalPath;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
