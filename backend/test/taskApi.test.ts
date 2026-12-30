@@ -11,7 +11,7 @@ import { FileTokenStore } from '../src/secrets/fileTokenStore';
 import { TaskStore } from '../src/tasks/taskStore';
 import { TaskRunner } from '../src/tasks/taskRunner';
 import { TaskScheduler } from '../src/tasks/scheduler';
-import { isAgentAvailable, resolveAgentPath, listAgents } from '../src/tasks/agentRegistry';
+import { isAgentAvailable, resolveAgentPath, listAgents, AGENT_IDS } from '../src/tasks/agentRegistry';
 import { createRepository, temporaryDirectory } from './helpers';
 
 class FakeChild extends EventEmitter {
@@ -177,14 +177,15 @@ describe('Phase 10b task CRUD API (§5.2)', () => {
     expect(templates[0].prompt).toContain('news/{{date}}.md');
   });
 
-  it('GET /api/tasks/agents lists the 5 whitelisted agents with truthful availability', async () => {
+  it('GET /api/tasks/agents lists the 11 whitelisted agents with truthful availability (§4.1)', async () => {
     const agents = (await get('/api/tasks/agents')).json();
-    expect(agents.map((agent: { id: string }) => agent.id)).toEqual(['pi', 'codebuddy', 'codex', 'claude', 'opencode']);
+    expect(agents.map((agent: { id: string }) => agent.id)).toEqual(AGENT_IDS);
     for (const agent of agents) {
       expect(agent.available).toBe(isAgentAvailable(agent.id));
       expect(typeof agent.label).toBe('string');
     }
     expect(agents.find((agent: { id: string }) => agent.id === 'claude').available).toBe(isAgentAvailable('claude'));
+    expect(agents.find((agent: { id: string }) => agent.id === 'gemini').available).toBe(isAgentAvailable('gemini'));
   });
 
   it('GET /api/tasks/cron/preview: valid → next ISO times, invalid → 400, unsatisfiable → 200 {next:[]}', async () => {
@@ -373,14 +374,15 @@ describe('Phase 10c archived task API rules (§4.1)', () => {
 describe('Phase 10c agent probe and constraints (§4.1)', () => {
   it('GET /api/tasks/agents: 5 items, binary/path present, available === (path !== null)', async () => {
     const agents = (await get('/api/tasks/agents')).json();
-    expect(agents).toHaveLength(5);
+    expect(agents).toHaveLength(11);
     for (const agent of agents) {
       expect(typeof agent.binary).toBe('string');
       expect(agent.binary.length).toBeGreaterThan(0);
       expect(agent.path === null || typeof agent.path === 'string').toBe(true);
       expect(agent.available).toBe(agent.path !== null);
     }
-    expect(agents.map((agent: { binary: string }) => agent.binary)).toEqual(['pi', 'codebuddy', 'codex', 'claude', 'opencode']);
+    expect(agents.map((agent: { binary: string }) => agent.binary))
+      .toEqual(['pi', 'codebuddy', 'codex', 'claude', 'opencode', 'gemini', 'cursor-agent', 'goose', 'grok', 'qwen', 'aider']);
     for (const agent of agents) expect(agent.available).toBe(isAgentAvailable(agent.id));
   });
 
@@ -401,13 +403,29 @@ describe('Phase 10c agent probe and constraints (§4.1)', () => {
     expect(resolveAgentPath('claude', dir)).toBeNull();
     expect(resolveAgentPath('opencode', dir)).toBeNull();
 
+    const goosePath = path.join(dir, 'goose');
+    fs.writeFileSync(goosePath, '#!/bin/sh\n', { mode: 0o755 });
+    fs.chmodSync(goosePath, 0o755);
+    const geminiPath = path.join(dir, 'gemini');
+    fs.writeFileSync(geminiPath, '#!/bin/sh\n', { mode: 0o755 });
+    fs.chmodSync(geminiPath, 0o755);
+    const cursorPath = path.join(dir, 'cursor-agent');
+    fs.writeFileSync(cursorPath, '#!/bin/sh\n', { mode: 0o644 });
+    fs.chmodSync(cursorPath, 0o644);
+
     const agents = listAgents(dir);
-    expect(agents).toHaveLength(5);
-    expect(agents.map((agent: { id: string }) => agent.id)).toEqual(['pi', 'codebuddy', 'codex', 'claude', 'opencode']);
+    expect(agents).toHaveLength(11);
+    expect(agents.map((agent: { id: string }) => agent.id)).toEqual(AGENT_IDS);
     expect(agents.find((agent: { id: string }) => agent.id === 'pi')).toMatchObject({ binary: 'pi', path: piPath, available: true });
     expect(agents.find((agent: { id: string }) => agent.id === 'codex')).toMatchObject({ binary: 'codex', path: null, available: false });
     expect(agents.find((agent: { id: string }) => agent.id === 'claude')).toMatchObject({ binary: 'claude', path: null, available: false });
+    expect(agents.find((agent: { id: string }) => agent.id === 'gemini')).toMatchObject({ binary: 'gemini', path: geminiPath, available: true });
+    expect(agents.find((agent: { id: string }) => agent.id === 'goose')).toMatchObject({ binary: 'goose', path: goosePath, available: true });
+    expect(agents.find((agent: { id: string }) => agent.id === 'cursor-agent')).toMatchObject({ binary: 'cursor-agent', path: null, available: false });
     for (const agent of agents) expect(agent.available).toBe(agent.path !== null);
+    // non-executable cursor-agent resolves to null via resolveAgentPath too
+    expect(resolveAgentPath('cursor-agent', dir)).toBeNull();
+    expect(resolveAgentPath('gemini', dir)).toBe(geminiPath);
 
     expect(resolveAgentPath('pi', [path.join(dir, 'nope'), dir].join(path.delimiter))).toBe(piPath);
     fs.rmSync(dir, { recursive: true, force: true });
@@ -420,7 +438,7 @@ describe('Phase 10c agent probe and constraints (§4.1)', () => {
     try {
       process.env.PATH = '';
       const agents = (await get('/api/tasks/agents')).json();
-      expect(agents).toHaveLength(5);
+      expect(agents).toHaveLength(11);
       for (const agent of agents) {
         expect(agent.available).toBe(false);
         expect(agent.path).toBeNull();
@@ -430,7 +448,7 @@ describe('Phase 10c agent probe and constraints (§4.1)', () => {
       expect(createRes.json().error.code).toBe('AGENT_NOT_FOUND');
       expect(h.store.listTasks()).toHaveLength(2);
 
-      const switched = await patch(`/api/tasks/${created.id}`, { agent: 'claude' });
+      const switched = await patch(`/api/tasks/${created.id}`, { agent: 'gemini' });
       expect(switched.statusCode).toBe(422);
       expect(switched.json().error.code).toBe('AGENT_NOT_FOUND');
       expect(h.store.getTask(created.id)!.agent).toBe(created.agent);
@@ -450,5 +468,30 @@ describe('Phase 10c agent probe and constraints (§4.1)', () => {
       process.env.PATH = originalPath;
     }
     expect((await post(`/api/tasks/${other.id}/run`)).statusCode).toBe(202);
+  });
+});
+
+describe('Phase 10d new agent installed via temp PATH (§4.1)', () => {
+  it('executable gemini on PATH: POST agent:gemini → 201 archived:false, run → 202; restores PATH', async () => {
+    const dir = await temporaryDirectory();
+    const geminiPath = path.join(dir, 'gemini');
+    fs.writeFileSync(geminiPath, '#!/bin/sh\n', { mode: 0o755 });
+    fs.chmodSync(geminiPath, 0o755);
+    const originalPath = process.env.PATH;
+    process.env.PATH = dir;
+    try {
+      const created = await post('/api/tasks', validBody({ name: 'gemini task', agent: 'gemini' }));
+      expect(created.statusCode).toBe(201);
+      expect(created.json()).toMatchObject({ agent: 'gemini', archived: false });
+      expect(created.json().nextRunAt).not.toBeNull();
+      const run = await post(`/api/tasks/${created.json().id}/run`);
+      expect(run.statusCode).toBe(202);
+      expect(h.store.listRuns(created.json().id, 10)).toHaveLength(1);
+      const deleted = await del(`/api/tasks/${created.json().id}`);
+      expect(deleted.statusCode).toBe(204);
+    } finally {
+      process.env.PATH = originalPath;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

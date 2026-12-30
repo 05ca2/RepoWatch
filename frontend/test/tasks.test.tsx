@@ -239,6 +239,7 @@ describe('Tasks / Phase 10b + 10c 总控制台', () => {
     const options = within(screen.getByLabelText('智能体')).getAllByRole('option');
     expect(options.map((option) => option.getAttribute('value'))).toEqual([
       'claude', 'pi', 'codebuddy', 'codex', 'opencode',
+      'gemini', 'cursor-agent', 'goose', 'grok',
     ]);
     expect(screen.getByText('Claude（未安装）')).toBeInTheDocument();
     await screen.findByTestId('cron-preview');
@@ -543,8 +544,10 @@ describe('Tasks / Phase 10b + 10c 总控制台', () => {
     const select = screen.getByLabelText('智能体');
     expect(within(select).queryByRole('option', { name: /Claude/ })).not.toBeInTheDocument();
     expect(within(select).getAllByRole('option').map((option) => option.getAttribute('value'))).toEqual([
-      'pi', 'codebuddy', 'codex', 'opencode',
+      'pi', 'codebuddy', 'codex', 'opencode', 'gemini', 'cursor-agent', 'goose', 'grok',
     ]);
+    expect(within(select).queryByRole('option', { name: /Qwen/ })).not.toBeInTheDocument();
+    expect(within(select).queryByRole('option', { name: /Aider/ })).not.toBeInTheDocument();
     expect(select).toHaveValue('pi');
 
     await user.selectOptions(select, 'codex');
@@ -560,6 +563,18 @@ describe('Tasks / Phase 10b + 10c 总控制台', () => {
       { id: 'codex', label: 'Codex', binary: 'codex', path: null, available: false },
       { id: 'claude', label: 'Claude', binary: 'claude', path: null, available: false },
       { id: 'opencode', label: 'OpenCode', binary: 'opencode', path: null, available: false },
+      { id: 'gemini', label: 'Gemini', binary: 'gemini', path: null, available: false },
+      {
+        id: 'cursor-agent',
+        label: 'Cursor Agent',
+        binary: 'cursor-agent',
+        path: null,
+        available: false,
+      },
+      { id: 'goose', label: 'Goose', binary: 'goose', path: null, available: false },
+      { id: 'grok', label: 'Grok', binary: 'grok', path: null, available: false },
+      { id: 'qwen', label: 'Qwen Code', binary: 'qwen', path: null, available: false },
+      { id: 'aider', label: 'Aider', binary: 'aider', path: null, available: false },
     ];
     renderTasks(createFakeTransport({ taskAgents }));
 

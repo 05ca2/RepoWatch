@@ -248,6 +248,18 @@ const DEFAULT_TASK_AGENTS: TaskAgentInfo[] = [
     path: '/usr/local/bin/opencode',
     available: true,
   },
+  { id: 'gemini', label: 'Gemini', binary: 'gemini', path: '/usr/local/bin/gemini', available: true },
+  {
+    id: 'cursor-agent',
+    label: 'Cursor Agent',
+    binary: 'cursor-agent',
+    path: '/usr/local/bin/cursor-agent',
+    available: true,
+  },
+  { id: 'goose', label: 'Goose', binary: 'goose', path: '/usr/local/bin/goose', available: true },
+  { id: 'grok', label: 'Grok', binary: 'grok', path: '/usr/local/bin/grok', available: true },
+  { id: 'qwen', label: 'Qwen Code', binary: 'qwen', path: null, available: false },
+  { id: 'aider', label: 'Aider', binary: 'aider', path: null, available: false },
 ];
 
 /**

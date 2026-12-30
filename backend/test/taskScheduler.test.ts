@@ -4,6 +4,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import { TaskStore, readLogTail } from '../src/tasks/taskStore';
+import { AGENT_IDS } from '../src/tasks/agentRegistry';
 import { TaskRunner, type ChildProcessLike, type SpawnOptionsLike, type ExecGit, type KillProcessGroup } from '../src/tasks/taskRunner';
 import { TaskScheduler } from '../src/tasks/scheduler';
 import { AppDatabase } from '../src/store/db';
@@ -140,7 +141,7 @@ describe('Phase 10b task scheduling (§5.3)', () => {
     expect(fs.readFileSync(finished.logPath, 'utf8')).toContain('agent output line');
   });
 
-  it('keeps prompts with leading dashes after the terminator for every whitelisted agent', async () => {
+  it('spawns every whitelisted agent in one tick with the right argv form (§3.2, 10d)', async () => {
     let clock = new Date(2026, 11, 29, 7, 0, 0);
     const spawned: { bin: string; args: string[] }[] = [];
     const runner = buildRunner({
@@ -148,25 +149,40 @@ describe('Phase 10b task scheduling (§5.3)', () => {
       spawnProcess: (bin, args) => { spawned.push({ bin, args }); return new FakeChild(4322); },
     });
     const scheduler = new TaskScheduler({ store: harness.store, runner, registry: harness.registry, events: harness.events, now: () => clock });
-    const agents: Task['agent'][] = ['pi', 'codebuddy', 'codex', 'claude', 'opencode'];
+    const agents: Task['agent'][] = AGENT_IDS;
     for (const [index, agent] of agents.entries()) {
       makeTask({ agent, prompt: '--help - 今日资讯', name: `agent-${agent}`, nextRunAt: new Date(clock.getTime() - index).toISOString() });
     }
     await scheduler.tick();
-    expect(spawned).toHaveLength(5);
-    for (const entry of spawned) {
-      expect(entry.args).toContain('--');
-      expect(entry.args[entry.args.length - 1]).toBe('--help - 今日资讯');
-      const terminator = entry.args.lastIndexOf('--');
-      expect(terminator).toBe(entry.args.length - 2); // prompt strictly after the last '--'
-    }
-    // spot-check the table (§3.4)
+    expect(spawned).toHaveLength(11);
     const byBin = Object.fromEntries(spawned.map(entry => [entry.bin, entry.args]));
-    expect(byBin.pi.slice(0, 3)).toEqual(['--print', '--no-session', '--']);
-    expect(byBin.codebuddy.slice(0, 3)).toEqual(['-p', '--dangerously-skip-permissions', '--']);
-    expect(byBin.codex.slice(0, 3)).toEqual(['exec', '--dangerously-bypass-approvals-and-sandbox', '--']);
-    expect(byBin.claude.slice(0, 3)).toEqual(['-p', '--dangerously-skip-permissions', '--']);
-    expect(byBin.opencode.slice(0, 2)).toEqual(['run', '--']);
+
+    // A. positional groups: [...prefix, '--', prompt] — prompt last, after the terminator.
+    const positional: Record<string, string[]> = {
+      pi: ['--print', '--no-session', '--'],
+      codebuddy: ['-p', '--dangerously-skip-permissions', '--'],
+      codex: ['exec', '--dangerously-bypass-approvals-and-sandbox', '--'],
+      claude: ['-p', '--dangerously-skip-permissions', '--'],
+      opencode: ['run', '--'],
+      'cursor-agent': ['-p', '--force', '--'],
+    };
+    for (const [id, prefix] of Object.entries(positional)) {
+      const args = byBin[id];
+      expect(args).toEqual([...prefix, '--help - 今日资讯']);
+      expect(args[args.length - 1]).toBe('--help - 今日资讯');
+      expect(args.lastIndexOf('--')).toBe(args.length - 2);
+    }
+
+    // B. embedded groups: prompt inside a single --flag=<prompt> element, no bare prompt.
+    expect(byBin.gemini).toEqual(['--yolo', '--prompt=--help - 今日资讯']);
+    expect(byBin.goose).toEqual(['run', '--no-session', '--text=--help - 今日资讯']);
+    expect(byBin.grok).toEqual(['--always-approve', '--single=--help - 今日资讯']);
+    expect(byBin.qwen).toEqual(['--yolo', '--prompt=--help - 今日资讯']);
+    expect(byBin.aider).toEqual(['--yes-always', '--no-auto-commits', '--no-pretty', '--message=--help - 今日资讯']);
+    for (const id of ['gemini', 'goose', 'grok', 'qwen', 'aider']) {
+      expect(byBin[id].some(arg => arg === '--help - 今日资讯')).toBe(false); // never a bare prompt
+      expect(byBin[id].some(arg => arg.endsWith('=--help - 今日资讯'))).toBe(true);
+    }
   });
 });
 

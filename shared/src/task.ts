@@ -2,7 +2,10 @@ import { z } from 'zod';
 
 const sha = z.string().regex(/^[0-9a-f]{40}$/, 'expected a full commit SHA');
 
-export const AgentIdSchema = z.enum(['pi', 'codebuddy', 'codex', 'claude', 'opencode']);
+export const AgentIdSchema = z.enum([
+  'pi', 'codebuddy', 'codex', 'claude', 'opencode',
+  'gemini', 'cursor-agent', 'goose', 'grok', 'qwen', 'aider',
+]);
 export type AgentId = z.infer<typeof AgentIdSchema>;
 
 export const TaskRunStatusSchema = z.enum(['running', 'success', 'failed', 'timeout', 'skipped']);

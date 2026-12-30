@@ -62,7 +62,9 @@ export function Agents({ client = apiClient }: AgentsProps) {
       </header>
 
       <section className={styles.summary} aria-label="检测结果摘要">
-        <span data-testid="agents-summary">已检测到 {availableCount} / 5</span>
+        <span data-testid="agents-summary">
+          {loading ? '检测中…' : `已检测到 ${availableCount} / ${agents.length}`}
+        </span>
         <button
           type="button"
           data-testid="agents-refresh"
