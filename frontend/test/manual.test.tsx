@@ -217,4 +217,29 @@ describe('Manual page', () => {
     expect(text).toContain('/settings');
     expect(text).toContain('Toast 轻提示');
   });
+
+  it('documents Phase 13 run detail page, cancel run and webhook delivery history', () => {
+    render(<Manual />);
+    const features = document.getElementById('manual-features');
+    const quickstart = document.getElementById('manual-quickstart');
+    const text = `${features!.textContent} ${quickstart!.textContent}`;
+    // 运行详情页与取消运行
+    expect(text).toContain('运行详情页');
+    expect(text).toContain('/automation/console/runs/:taskId/:runId');
+    expect(text).toContain('GET /api/tasks/:id/runs/:runId');
+    expect(text).toContain('POST /api/tasks/:id/runs/:runId/cancel');
+    expect(text).toContain('取消运行');
+    expect(text).toContain('CANCELLED_BY_USER');
+    expect(text).toContain('200,000 字符');
+    expect(text).toContain('复制日志');
+    // Webhook 投递历史
+    expect(text).toContain('投递历史');
+    expect(text).toContain('GET /api/webhook/deliveries?limit=20');
+    expect(text).toContain('DELETE /api/webhook/deliveries');
+    expect(text).toContain('webhook_deliveries');
+    expect(text).toContain('已接收');
+    expect(text).toContain('签名无效');
+    expect(text).toContain('密钥未配置');
+    expect(text).toContain('不保存请求体');
+  });
 });

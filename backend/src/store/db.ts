@@ -47,6 +47,21 @@ export class AppDatabase {
         error TEXT, log_path TEXT NOT NULL, pid INTEGER, pgid INTEGER
       );
       CREATE INDEX IF NOT EXISTS task_runs_task ON task_runs(task_id, started_at);
+      -- Phase 13 §3.2.3: webhook delivery history (summaries only — never payload/
+      -- headers/signature/secret). Idempotent; existing tables are untouched.
+      CREATE TABLE IF NOT EXISTS webhook_deliveries (
+        id TEXT PRIMARY KEY,
+        platform TEXT NOT NULL,
+        delivery_id TEXT,
+        event_type TEXT,
+        outcome TEXT NOT NULL,
+        status_code INTEGER NOT NULL,
+        repo_id TEXT,
+        event_id TEXT,
+        summary TEXT,
+        received_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS webhook_deliveries_received ON webhook_deliveries(received_at DESC);
     `);
     // Phase 10c §3.2: idempotent migration for 10b databases (no archived column).
     const taskColumns = this.db.pragma('table_info(tasks)') as { name: string }[];

@@ -19,6 +19,10 @@ export interface TaskRunRow {
 }
 
 const LOG_TAIL_LIMIT = 2000;
+const LOG_DETAIL_LIMIT = 200_000;
+/** 200,000 chars × up to 4 bytes per UTF-8 char (spec §3.2.1 bounded window). */
+const LOG_DETAIL_BYTE_WINDOW = 800_000;
+const TAIL_BYTE_WINDOW = 8_000; // 2000 chars × up to 4 bytes per UTF-8 char
 
 interface TaskRow {
   id: string; name: string; repo_id: string; agent: string; prompt: string; cron: string;
@@ -48,12 +52,49 @@ function toRunRow(row: RunRow): TaskRunRow {
   };
 }
 
+/** Bounded tail read: last `byteWindow` bytes from disk (never the whole file),
+ * drop a partial UTF-8 sequence at the window start, decode, then truncate to
+ * the last `charLimit` characters without splitting surrogate pairs. */
+function readLogWindow(logPath: string, byteWindow: number, charLimit: number): { text: string; byteTruncated: boolean } {
+  let fd: number;
+  try { fd = fs.openSync(logPath, 'r'); } catch { return { text: '', byteTruncated: false }; }
+  try {
+    const size = fs.fstatSync(fd).size;
+    if (size === 0) return { text: '', byteTruncated: false };
+    const length = Math.min(size, byteWindow);
+    const buffer = Buffer.alloc(length);
+    const bytesRead = fs.readSync(fd, buffer, 0, length, size - length);
+    const view = trimPartialLeadingUtf8(buffer.subarray(0, bytesRead));
+    const text = view.toString('utf8');
+    if (text.length <= charLimit) return { text, byteTruncated: size > byteWindow };
+    let cut = text.length - charLimit;
+    // Never split a surrogate pair when slicing to the character limit.
+    const before = text.charCodeAt(cut - 1);
+    const after = text.charCodeAt(cut);
+    if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) cut++;
+    return { text: text.slice(cut), byteTruncated: true };
+  } catch {
+    return { text: '', byteTruncated: false };
+  } finally {
+    try { fs.closeSync(fd); } catch { /* ignore */ }
+  }
+}
+
 /** Read at most the last 2000 characters of a run's log file ('' when absent).
- * Reads a bounded byte window from the tail (never the whole file), drops an
- * incomplete UTF-8 sequence at the window start so Chinese/multibyte characters
- * are never split, and truncates to the last 2000 characters (codex round 2).
+ * Reads only the tail from disk (bounded buffer), never the whole file.
  */
-const TAIL_BYTE_WINDOW = 8_000; // 2000 chars × up to 4 bytes per UTF-8 char
+export function readLogTail(logPath: string): string {
+  return readLogWindow(logPath, TAIL_BYTE_WINDOW, LOG_TAIL_LIMIT).text;
+}
+
+/** Phase 13 §3.2.1: run-detail log read — at most the last 200,000 characters
+ * via a bounded 800,000-byte window; reports whether the log was truncated.
+ * Missing/unreadable files yield { log: '', logTruncated: false }, never throw.
+ */
+export function readLogDetail(logPath: string): { log: string; logTruncated: boolean } {
+  const { text, byteTruncated } = readLogWindow(logPath, LOG_DETAIL_BYTE_WINDOW, LOG_DETAIL_LIMIT);
+  return { log: text, logTruncated: byteTruncated || text.length > LOG_DETAIL_LIMIT };
+}
 
 /** Drop bytes at the buffer start that belong to a character cut in half by the window. */
 function trimPartialLeadingUtf8(buffer: Buffer): Buffer {
@@ -68,34 +109,6 @@ function trimPartialLeadingUtf8(buffer: Buffer): Buffer {
   if (expected > 1 && start + expected > buffer.length) start += expected; // partial char: nothing valid remains
   return buffer.subarray(start);
 }
-
-export function readLogTail(logPath: string): string {
-  let fd: number;
-  try { fd = fs.openSync(logPath, 'r'); } catch { return ''; }
-  try {
-    const size = fs.fstatSync(fd).size;
-    if (size === 0) return '';
-    const length = Math.min(size, TAIL_BYTE_WINDOW);
-    const buffer = Buffer.alloc(length);
-    const bytesRead = fs.readSync(fd, buffer, 0, length, size - length);
-    const view = trimPartialLeadingUtf8(buffer.subarray(0, bytesRead));
-    let text = view.toString('utf8');
-    if (text.length > LOG_TAIL_LIMIT) {
-      let cut = text.length - LOG_TAIL_LIMIT;
-      // Never split a surrogate pair when slicing to the character limit.
-      const before = text.charCodeAt(cut - 1);
-      const after = text.charCodeAt(cut);
-      if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) cut++;
-      text = text.slice(cut);
-    }
-    return text;
-  } catch {
-    return '';
-  } finally {
-    try { fs.closeSync(fd); } catch { /* ignore */ }
-  }
-}
-
 export class TaskStore {
   constructor(private readonly database: AppDatabase) {}
 

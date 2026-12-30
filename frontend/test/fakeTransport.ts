@@ -15,6 +15,8 @@ import type {
   TaskRun,
   TaskTemplate,
   WebhookConfig,
+  WebhookDelivery,
+  WebhookDeliveryList,
 } from '../src/types';
 import {
   FIXTURE_EVENTS,
@@ -60,6 +62,10 @@ export interface FakeTransportOptions {
   statsDelayMs?: number;
   reposError?: CloudReposErrorOption;
   statusError?: CloudReposErrorOption;
+  taskRunDetailError?: CloudReposErrorOption;
+  webhookDeliveriesError?: CloudReposErrorOption;
+  taskRunLogs?: Record<string, { log: string; logTruncated?: boolean }>;
+  webhookDeliveries?: WebhookDelivery[];
 }
 
 export interface FakeTransport extends Transport {
@@ -69,6 +75,7 @@ export interface FakeTransport extends Transport {
   files: FileEntry[];
   credentials: CloudCredentialMeta[];
   tasks: Task[];
+  deliveries: WebhookDelivery[];
 }
 
 const ALLOWED_CLOUD_HOSTS = ['github.com', 'www.github.com', 'gitlab.com', 'www.gitlab.com'];
@@ -295,6 +302,7 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
   let runCounter = 0;
   const tasks: Task[] = [...(options.tasks ?? [])];
   const runs: Record<string, TaskRun[]> = { ...(options.taskRuns ?? {}) };
+  const deliveries: WebhookDelivery[] = [...(options.webhookDeliveries ?? [])];
   const taskTemplates = [...(options.taskTemplates ?? DEFAULT_TASK_TEMPLATES)];
   const taskAgents = [...(options.taskAgents ?? DEFAULT_TASK_AGENTS)];
   const webhookConfig: WebhookConfig = {
@@ -670,6 +678,55 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
         // 契约：不回显密钥
         return jsonResponse(200, { ...webhookConfig });
       }
+      if (segments.length === 3 && segments[2] === 'deliveries' && httpMethod === 'GET') {
+        if (options.webhookDeliveriesError) {
+          const { status, code, message, details } = options.webhookDeliveriesError;
+          return errorResponse(status, code, message ?? code, details);
+        }
+        const rawLimit = url.searchParams.get('limit');
+        const limit = rawLimit === null ? 50 : Number(rawLimit);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+          return errorResponse(400, 'VALIDATION_FAILED', 'Invalid limit');
+        }
+        const platform = url.searchParams.get('platform');
+        if (platform !== null && platform !== 'github' && platform !== 'gitlab') {
+          return errorResponse(400, 'VALIDATION_FAILED', 'Invalid platform');
+        }
+        const outcome = url.searchParams.get('outcome');
+        const validOutcomes = [
+          'accepted',
+          'ignored',
+          'unmatched',
+          'invalid_signature',
+          'invalid_payload',
+          'secret_unconfigured',
+        ];
+        if (outcome !== null && !validOutcomes.includes(outcome)) {
+          return errorResponse(400, 'VALIDATION_FAILED', 'Invalid outcome');
+        }
+        let list = deliveries.filter(
+          (item) =>
+            (platform === null || item.platform === platform) &&
+            (outcome === null || item.outcome === outcome),
+        );
+        // 相同 receivedAt 时较晚插入在前：先反转再做稳定降序排序
+        list = [...list]
+          .reverse()
+          .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
+        const response: WebhookDeliveryList = {
+          items: list.slice(0, limit),
+          total: list.length,
+        };
+        return jsonResponse(200, response);
+      }
+      if (segments.length === 3 && segments[2] === 'deliveries' && httpMethod === 'DELETE') {
+        if (options.webhookDeliveriesError) {
+          const { status, code, message, details } = options.webhookDeliveriesError;
+          return errorResponse(status, code, message ?? code, details);
+        }
+        deliveries.splice(0, deliveries.length);
+        return noContent();
+      }
       if (segments.length === 4 && segments[2] === 'secret' && segments[3] === 'rotate' && httpMethod === 'POST') {
         webhookSecretCounter += 1;
         webhookConfig.secretConfigured = true;
@@ -922,6 +979,47 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
         const list = [...(runs[taskId] ?? [])].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
         return jsonResponse(200, list.slice(0, limit));
       }
+      if (segments.length === 5 && segments[3] === 'runs' && httpMethod === 'GET') {
+        if (options.taskRunDetailError) {
+          const { status, code, message, details } = options.taskRunDetailError;
+          return errorResponse(status, code, message ?? code, details);
+        }
+        const run = (runs[taskId] ?? []).find((item) => item.id === segments[4]);
+        if (!run) {
+          return errorResponse(404, 'RUN_NOT_FOUND', 'Run not found');
+        }
+        const logOverride = options.taskRunLogs?.[run.id];
+        return jsonResponse(200, {
+          ...run,
+          taskName: task.name,
+          log: logOverride?.log ?? run.logTail,
+          logTruncated: logOverride?.logTruncated ?? false,
+        });
+      }
+      if (
+        segments.length === 6 &&
+        segments[3] === 'runs' &&
+        segments[5] === 'cancel' &&
+        httpMethod === 'POST'
+      ) {
+        const run = (runs[taskId] ?? []).find((item) => item.id === segments[4]);
+        if (!run) {
+          return errorResponse(404, 'RUN_NOT_FOUND', 'Run not found');
+        }
+        if (run.status !== 'running') {
+          return errorResponse(409, 'RUN_NOT_RUNNING', 'Run is not running');
+        }
+        run.status = 'failed';
+        run.error = 'CANCELLED_BY_USER';
+        run.finishedAt = new Date().toISOString();
+        run.exitCode = null;
+        run.commitHash = null;
+        return jsonResponse(200, {
+          runId: run.id,
+          status: 'failed',
+          error: 'CANCELLED_BY_USER',
+        });
+      }
       if (segments.length === 4 && segments[3] === 'run' && httpMethod === 'POST') {
         if (task.archived) {
           return errorResponse(410, 'TASK_ARCHIVED', 'Task is archived');
@@ -960,5 +1058,6 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
   transport.files = files;
   transport.credentials = credentials;
   transport.tasks = tasks;
+  transport.deliveries = deliveries;
   return transport;
 }

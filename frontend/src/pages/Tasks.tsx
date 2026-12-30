@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import type { ApiClient } from '../api/client';
 import {
   createTask,
@@ -768,6 +769,13 @@ export function Tasks({ client = apiClient }: TasksProps) {
                     {run.finishedAt ? <span>结束：{formatDateTime(run.finishedAt)}</span> : null}
                     {run.exitCode !== null ? <span>退出码：{run.exitCode}</span> : null}
                     {run.commitHash ? <span>提交：{shortHash(run.commitHash)}</span> : null}
+                    <Link
+                      to={`/automation/console/runs/${selectedTask.id}/${run.id}`}
+                      data-testid={`run-detail-link-${run.id}`}
+                      className={styles.runDetailLink}
+                    >
+                      查看详情
+                    </Link>
                   </div>
                   {run.error ? (
                     <p className={styles.runError} data-testid={`run-error-${run.id}`}>

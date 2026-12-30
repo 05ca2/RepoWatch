@@ -346,6 +346,15 @@ button:disabled {
   color: var(--text-muted);
 }
 
+.runDetailLink {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.runDetailLink:hover {
+  text-decoration: underline;
+}
+
 .runStatus {
   padding: 2px 8px;
   border-radius: 4px;

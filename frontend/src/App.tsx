@@ -8,6 +8,7 @@ import { Manual } from './pages/Manual';
 import { RepoCatalog } from './pages/RepoCatalog';
 import { RepoDetail } from './pages/RepoDetail';
 import { ReposManage } from './pages/ReposManage';
+import { RunDetail } from './pages/RunDetail';
 import { Settings } from './pages/Settings';
 import { Tasks } from './pages/Tasks';
 
@@ -22,6 +23,10 @@ export function AppRoutes() {
             <Route path="/repos/:id" element={<RepoDetail />} />
             <Route path="/manage" element={<ReposManage />} />
             <Route path="/automation/console" element={<Tasks />} />
+            <Route
+              path="/automation/console/runs/:taskId/:runId"
+              element={<RunDetail />}
+            />
             <Route path="/automation/agents" element={<Agents />} />
             <Route path="/automation" element={<Navigate to="/automation/console" replace />} />
             <Route path="/tasks" element={<Navigate to="/automation/console" replace />} />

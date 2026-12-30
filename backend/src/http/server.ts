@@ -13,6 +13,8 @@ import { gitHistory } from '../services/gitHistory';
 import { ApiError, cloudApiError, errorCode, hostOriginGuard } from './security';
 import { WebhookSecretStore } from '../cloud/webhookSecret';
 import { registerWebhookRoutes, webhookConfigResponse } from '../cloud/webhook';
+import { WebhookDeliveryStore } from '../cloud/webhookDeliveryStore';
+import type { WebhookDeliveryOutcome, WebhookDeliveryPlatform } from '@repo-watch/shared';
 import { CloudHttpError, type FetchLike } from '../cloud/cloudClient';
 import { TokenStore, TokenStoreUnavailable, selectTokenStore } from '../secrets/tokenStore';
 import { MirrorManager } from '../mirror/mirrorManager';
@@ -23,7 +25,7 @@ import { listGithubRepos } from '../cloud/github';
 import { listGitlabRepos } from '../cloud/gitlab';
 import { sseHub } from './sse';
 import { CreateTaskBodySchema, UpdateTaskBodySchema, type Task, type TaskRun } from '@repo-watch/shared';
-import { TaskStore, readLogTail } from '../tasks/taskStore';
+import { TaskStore, readLogTail, readLogDetail } from '../tasks/taskStore';
 import { TaskRunner } from '../tasks/taskRunner';
 import { TaskScheduler } from '../tasks/scheduler';
 import { parseCron, nextRuns } from '../tasks/cron';
@@ -177,6 +179,8 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
   });
   (app as unknown as { taskScheduler: TaskScheduler }).taskScheduler = taskScheduler;
   const webhookSecrets = new WebhookSecretStore(tokenStore);
+  // Phase 13 §3.2.3: delivery history store (summaries only, best-effort writes).
+  const webhookDeliveries = new WebhookDeliveryStore(services.store.database);
   const transport: FetchLike = services.transport ?? { fetch: globalThis.fetch, now: () => Date.now() };
   const hub = sseHub(services.store);
   const heartbeat = setInterval(() => hub.heartbeat(), services.heartbeatMs ?? 15_000);
@@ -409,6 +413,34 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
     const query = z.object({ limit: z.coerce.number().int().min(1).max(100).default(20) }).parse(request.query);
     return taskStore.listRuns(task.id, query.limit).map(row => toTaskRun(row));
   });
+
+  // Phase 13 §3.2.1: single-run detail (log window read; read-only).
+  app.get('/api/tasks/:id/runs/:runId', async request => {
+    const task = taskOr404((request.params as { id: string }).id);
+    const runId = (request.params as { runId: string }).runId;
+    const row = taskStore.getRun(runId);
+    if (!row || row.taskId !== task.id) throw new ApiError(404, 'RUN_NOT_FOUND', 'Run not found');
+    const detail = readLogDetail(row.logPath);
+    return {
+      ...toTaskRun(row),
+      taskName: task.name,
+      log: detail.log,
+      logTruncated: detail.logTruncated,
+    };
+  });
+
+  // Phase 13 §3.2.2: cancel one run (SIGTERM→SIGKILL async; orphans finalized too).
+  app.post('/api/tasks/:id/runs/:runId/cancel', async request => {
+    const task = taskOr404((request.params as { id: string }).id);
+    const runId = (request.params as { runId: string }).runId;
+    const cancelled = taskRunner.cancelRun(task, runId);
+    if (!cancelled) {
+      const row = taskStore.getRun(runId);
+      if (!row || row.taskId !== task.id) throw new ApiError(404, 'RUN_NOT_FOUND', 'Run not found');
+      throw new ApiError(409, 'RUN_NOT_RUNNING', 'Run is not running');
+    }
+    return { runId, status: 'failed', error: 'CANCELLED_BY_USER' };
+  });
   app.get('/api/tasks/templates', async () => listTemplates());
   app.get('/api/tasks/agents', async () => listAgents());
   app.get('/api/tasks/cron/preview', async request => {
@@ -425,7 +457,7 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
 
   // Phase 7 webhook intake: encapsulated scope (raw buffer parser + 1MB limit
   // live only here), Host/Origin exempt via security.ts, secret management.
-  registerWebhookRoutes(app, { store: services.store, registry: services.registry, secrets: webhookSecrets });
+  registerWebhookRoutes(app, { store: services.store, registry: services.registry, secrets: webhookSecrets, deliveries: webhookDeliveries });
 
   // Phase 10a: mirror status / manual sync (202, idempotent while syncing).
   // Exposed for tests that need to drive the same manager the routes use.
@@ -460,6 +492,25 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
     }
   });
   app.get('/api/webhook/config', async () => webhookConfigResponse(webhookSecrets));
+
+  // Phase 13 §3.2.4: delivery history (read-only GET + clear-all DELETE).
+  const deliveriesQuery = z.object({
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+    platform: z.enum(['github', 'gitlab']).optional(),
+    outcome: z.enum(['accepted', 'ignored', 'unmatched', 'invalid_signature', 'invalid_payload', 'secret_unconfigured']).optional(),
+  });
+  app.get('/api/webhook/deliveries', async request => {
+    const query = deliveriesQuery.parse(request.query);
+    return webhookDeliveries.list({
+      limit: query.limit,
+      platform: query.platform as WebhookDeliveryPlatform | undefined,
+      outcome: query.outcome as WebhookDeliveryOutcome | undefined,
+    });
+  });
+  app.delete('/api/webhook/deliveries', async (_request, reply) => {
+    webhookDeliveries.clear();
+    return reply.code(204).send();
+  });
   app.post('/api/webhook/secret/rotate', async (_request, reply) => {
     let secret: string;
     try { secret = await webhookSecrets.rotate(); }

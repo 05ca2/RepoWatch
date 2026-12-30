@@ -177,6 +177,37 @@ export class TaskRunner {
     return runId;
   }
 
+  /**
+   * Phase 13 §3.2.2: cancel one run by id. Active process → SIGTERM (the
+   * SIGKILL escalation proceeds in the background, not blocking the response)
+   * and finalize failed/CANCELLED_BY_USER with the existing emitTerminal event.
+   * Orphan rows (DB 'running' without an active process, e.g. daemon restart)
+   * are finalized the same way. Returns false for runs that are not this
+   * task's, already terminal, or unknown. Never touches cancelForDelete/stopAll.
+   */
+  cancelRun(task: Task, runId: string): boolean {
+    const active = this.active.get(runId);
+    if (active) {
+      if (active.task.id !== task.id) return false;
+      if (active.finalized) return false;
+      void this.terminateProcess(active); // escalation is bounded and async
+      this.finalize(active, { status: 'failed', exitCode: null, error: 'CANCELLED_BY_USER', commitHash: null });
+      return true;
+    }
+    // Orphan: a persisted running row with no live process.
+    const row = this.store.getRun(runId);
+    if (!row || row.taskId !== task.id || row.status !== 'running') return false;
+    this.store.updateRun(runId, {
+      status: 'failed',
+      finishedAt: this.now().toISOString(),
+      exitCode: null,
+      commitHash: null,
+      error: 'CANCELLED_BY_USER',
+    });
+    this.emitTerminal(task, runId, { status: 'failed', exitCode: null, commitHash: null, error: 'CANCELLED_BY_USER' });
+    return true;
+  }
+
   /** Delete-while-running: kill the process group and fail the active run. */
   cancelForDelete(task: Task): void {
     for (const active of [...this.active.values()]) {

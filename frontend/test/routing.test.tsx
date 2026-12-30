@@ -157,4 +157,19 @@ describe('routing', () => {
     expect(screen.getByRole('button', { name: '通知中心' })).toBeInTheDocument();
     expect(screen.getByTestId('toast-host')).toBeInTheDocument();
   });
+
+  it('renders /automation/console/runs/:taskId/:runId with 运行详情 h1, error state and console highlight', async () => {
+    installFetchStub();
+    const TASK_ID = '80000000-0000-4000-8000-000000000001';
+    const RUN_ID = '81000000-0000-4000-8000-000000000001';
+    renderAt(`/automation/console/runs/${TASK_ID}/${RUN_ID}`);
+    expect(screen.getByRole('heading', { level: 1, name: '运行详情' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '返回总控制台' })).toBeInTheDocument();
+    // fake transport 无此任务 → 404 TASK_NOT_FOUND → role=alert + 重试
+    const alert = await screen.findByTestId('run-detail-load-error');
+    expect(alert).toHaveAttribute('role', 'alert');
+    expect(screen.getByTestId('run-detail-retry')).toBeInTheDocument();
+    // 侧边栏「总控制台」保持激活
+    expect(screen.getByRole('link', { name: '总控制台' })).toHaveAttribute('aria-current', 'page');
+  });
 });

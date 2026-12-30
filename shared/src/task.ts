@@ -84,3 +84,18 @@ export const UpdateTaskBodySchema = z.object({
   archived: z.boolean().optional(),
 }).refine(value => Object.keys(value).length > 0, { message: 'At least one field is required' });
 export type UpdateTaskBody = z.infer<typeof UpdateTaskBodySchema>;
+
+// Phase 13 §3.1.1 — run detail & cancel contracts (fixed shapes).
+export const TaskRunDetailSchema = TaskRunSchema.extend({
+  taskName: z.string().min(1),
+  log: z.string(),
+  logTruncated: z.boolean(),
+});
+export type TaskRunDetail = z.infer<typeof TaskRunDetailSchema>;
+
+export const CancelRunResponseSchema = z.object({
+  runId: z.string().uuid(),
+  status: z.literal('failed'),
+  error: z.literal('CANCELLED_BY_USER'),
+});
+export type CancelRunResponse = z.infer<typeof CancelRunResponseSchema>;

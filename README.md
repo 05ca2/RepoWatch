@@ -58,7 +58,8 @@ npm run build
 - **仓库管理 `/manage`**：注册本地仓库（绝对路径，realpath 规范化）、扫描父目录批量注册；云端凭据（GitHub / GitLab PAT，密码框输入，优先存系统钥匙串，不可用时回退 `tokens.json`，凭据列表 / 删除）；列出云端仓库并添加；Webhook 配置（GitHub / GitLab 接收 URL、生成 / 轮换密钥一次性明文、公网隧道提示）；已注册仓库的活跃 / 已归档列表。
 - **仓库详情 `/repos/:id`**：事件流（实时连接状态 + `Last-Event-ID` 断线补发，支持分类 / 动作 / 时间 / 关键词筛选与分页）、文件浏览器、语法高亮预览、下载、git 历史版本（仅 40 位 SHA）；云端仓库另展示镜像状态（同步中 / 就绪 / 失败）、同步时间与「立即同步」，同步中 / 失败时显示文件列表提示。
 - **自动化（可折叠分组）**：
-  - **总控制台 `/automation/console`**（旧 `/tasks` 自动重定向至此）：新建 / 编辑任务（名称、目标仓库、智能体、5 段 cron 表达式 + 4 个预设 + 下次 3 次执行预览、Prompt、模板），内置「每日 AI 资讯」模板（`{{date}}` 当日日期占位符）；三态 **已激活 / 未激活 / 已归档**，统计与筛选；启用 / 停用、立即运行、归档 / 取消归档、运行记录与日志尾部（`logTail`）。任务运行中不可归档（`409 TASK_RUNNING`），已归档任务不可运行（`410 TASK_ARCHIVED`），调度器重叠到期记 `skipped`、单次超时 30 分钟强杀、重启恢复遗留运行。执行成功（exit 0）后对 git 仓库自动 `git add -A && git commit`，提交信息 `chore(task): <名称> — <YYYY-MM-DD HH:mm>`（不 push），记录 `commitHash` 并写入 `category=task` 事件。
+  - **总控制台 `/automation/console`**（旧 `/tasks` 自动重定向至此）：新建 / 编辑任务（名称、目标仓库、智能体、5 段 cron 表达式 + 4 个预设 + 下次 3 次执行预览、Prompt、模板），内置「每日 AI 资讯」模板（`{{date}}` 当日日期占位符）；三态 **已激活 / 未激活 / 已归档**，统计与筛选；启用 / 停用、立即运行、归档 / 取消归档、运行记录与日志尾部（`logTail`）。任务运行中不可归档（`409 TASK_RUNNING`），已归档任务不可运行（`410 TASK_ARCHIVED`），调度器重叠到期记 `skipped`、单次超时 30 分钟强杀、重启恢复遗留运行。执行成功（exit 0）后对 git 仓库自动 `git add -A && git commit`，提交信息 `chore(task): <名称> — <YYYY-MM-DD HH:mm>`（不 push），记录 `commitHash` 并写入 `category=task` 事件。运行记录每条提供「查看详情」链接，进入**运行详情页 `/automation/console/runs/:taskId/:runId`**：集中展示触发方式、起止时间、耗时、退出码、提交与错误，完整日志为文件末尾最多 200,000 字符（超长显示截断提示），支持复制日志与刷新；运行中任务可「取消运行」（记为 `CANCELLED_BY_USER` 失败，随后允许立即再次运行）。
+  - **Webhook 投递历史**（仓库管理 → Webhook → 投递历史）：展示最近 20 条入站投递结果（平台 / 事件类型 / 结果 / 摘要），共 6 种结果：已接收 / 已忽略 / 未匹配仓库 / 签名无效 / 请求体无效 / 密钥未配置；支持刷新与清空。记录存于 `events.db` 的 `webhook_deliveries` 表（最多保留最新 200 条），仅存结果摘要，**绝不保存请求体、请求头、签名或密钥**。
   - **智能体面板 `/automation/agents`**：实时 PATH 探测白名单 CLI 智能体（只探测不执行、不缓存），展示可执行文件 `binary`、解析路径与已安装状态，`已检测到 X / N` 动态摘要及「刷新检测」。创建 / 编辑任务**仅能选择本机已安装的智能体**，未安装返回 `422 AGENT_NOT_FOUND`。
   - **15 款白名单智能体**（固定顺序）：`pi`、`codebuddy`（CodeBuddy）、`codex`（Codex）、`claude`（Claude）、`opencode`（OpenCode）、`gemini`（Gemini）、`cursor-agent`（Cursor Agent）、`goose`（Goose）、`grok`（Grok）、`qoder`（Qoder）、`aider`（Aider）、`trae`（Trae，可执行文件 `traecli`）、`zcode`（ZCode）、`copilot`（GitHub Copilot）、`kimi`（Kimi Code）。**Qwen Code 已由 Qoder 替换**，不再支持 `qwen`。
 - **用户手册 `/manual`**：站内 9 章使用说明，与本文档同步。
@@ -69,7 +70,7 @@ npm run build
 
 ## 6. HTTP API / SSE / Webhook
 
-- REST `/api/*` 提供仓库、事件、文件、云端凭据 / 镜像、Webhook 配置与自动化任务接口；`GET /api/search?q=&limit=5` 跨仓库 / 任务 / 事件只读搜索，`GET /api/stats/overview?days=30` 返回按天趋势、全库分类统计与活跃仓库 Top 5；SSE `/api/events/stream` 支持 `Last-Event-ID` 断线补发与分类 / 动作 / 时间 / 关键词过滤；生产模式托管 `frontend/dist` 并支持 SPA 深链回退。
+- REST `/api/*` 提供仓库、事件、文件、云端凭据 / 镜像、Webhook 配置与自动化任务接口；`GET /api/search?q=&limit=5` 跨仓库 / 任务 / 事件只读搜索，`GET /api/stats/overview?days=30` 返回按天趋势、全库分类统计与活跃仓库 Top 5；`GET /api/tasks/:id/runs/:runId` 返回单次运行详情（完整日志末尾最多 200,000 字符 + 截断标记），`POST /api/tasks/:id/runs/:runId/cancel` 取消运行中的任务（记为 `CANCELLED_BY_USER`），`GET /api/webhook/deliveries?limit=1..200`（可选 `platform` / `outcome` 过滤）查询 Webhook 投递历史，`DELETE /api/webhook/deliveries` 清空投递记录；SSE `/api/events/stream` 支持 `Last-Event-ID` 断线补发与分类 / 动作 / 时间 / 关键词过滤；生产模式托管 `frontend/dist` 并支持 SPA 深链回退。
 - Webhook 接收端点：`POST /api/webhooks/github`、`POST /api/webhooks/gitlab`；HMAC-SHA256 签名校验，支持 push / PR / Issue 等云端事件；`ping` 不入库，未匹配已注册仓库返回 `200` 且不入库。两个 webhook 路径豁免同源 `Origin` 校验（其余修改类 POST / PATCH / DELETE 仍强制同源 Origin）。公网隧道只需暴露这两个 webhook 路径；密钥在「仓库管理 → Webhook」生成 / 轮换，仅生成时一次性明文显示。
 
 ## 7. 安全

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import type { ApiClient } from '../api/client';
 import {
+  clearWebhookDeliveries,
   deleteCredential,
   deleteRepo,
   getWebhookConfig,
+  getWebhookDeliveries,
   listCloudRepos,
   listCredentials,
   registerCloudRepo,
@@ -15,14 +18,37 @@ import {
 import { errorMessage } from '../api/errors';
 import { apiClient } from '../api/instance';
 import { useRepos } from '../hooks/useRepos';
-import type { CloudCredentialMeta, CloudRepo, ScanResult, WebhookConfig } from '../types';
+import { useToast } from '../toast/ToastContext';
+import type {
+  CloudCredentialMeta,
+  CloudRepo,
+  ScanResult,
+  WebhookConfig,
+  WebhookDelivery,
+} from '../types';
+import { formatDateTime } from '../utils/format';
 import styles from '../styles/reposManage.module.css';
+
+const DELIVERY_OUTCOME_LABELS: Record<WebhookDelivery['outcome'], string> = {
+  accepted: '已接收',
+  ignored: '已忽略',
+  unmatched: '未匹配仓库',
+  invalid_signature: '签名无效',
+  invalid_payload: '请求体无效',
+  secret_unconfigured: '密钥未配置',
+};
+
+const DELIVERY_PLATFORM_LABELS: Record<WebhookDelivery['platform'], string> = {
+  github: 'GitHub',
+  gitlab: 'GitLab',
+};
 
 export interface ReposManageProps {
   client?: ApiClient;
 }
 
 export function ReposManage({ client = apiClient }: ReposManageProps) {
+  const { showToast } = useToast();
   const { repos, loading: reposLoading, error: reposError, reload: reloadRepos } = useRepos({
     client,
     includeArchived: true,
@@ -52,6 +78,57 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
   // 一次性明文密钥仅存组件内存，不落 localStorage、不打日志。
   const [webhookSecret, setWebhookSecret] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  const [deliveries, setDeliveries] = useState<WebhookDelivery[] | null>(null);
+  const [deliveriesLoading, setDeliveriesLoading] = useState(true);
+  const [deliveriesError, setDeliveriesError] = useState<string | null>(null);
+  const [deliveriesClearing, setDeliveriesClearing] = useState(false);
+
+  const refreshDeliveries = useCallback(async () => {
+    setDeliveriesLoading(true);
+    try {
+      const list = await getWebhookDeliveries(client, { limit: 20 });
+      setDeliveries(list.items);
+      setDeliveriesError(null);
+    } catch (err: unknown) {
+      setDeliveriesError(errorMessage(err));
+    } finally {
+      setDeliveriesLoading(false);
+    }
+  }, [client]);
+
+  useEffect(() => {
+    let cancelled = false;
+    getWebhookDeliveries(client, { limit: 20 })
+      .then((list) => {
+        if (cancelled) return;
+        setDeliveries(list.items);
+        setDeliveriesError(null);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setDeliveriesError(errorMessage(err));
+      })
+      .finally(() => {
+        if (!cancelled) setDeliveriesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client]);
+
+  async function handleClearDeliveries() {
+    setDeliveriesClearing(true);
+    setDeliveriesError(null);
+    try {
+      await clearWebhookDeliveries(client);
+      setDeliveries([]);
+      showToast('已清空投递历史', 'success');
+    } catch (err: unknown) {
+      setDeliveriesError(errorMessage(err));
+    } finally {
+      setDeliveriesClearing(false);
+    }
+  }
 
   const refreshCredentials = useCallback(async () => {
     try {
@@ -528,6 +605,84 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
         ) : !webhookError ? (
           <p className={styles.hint}>加载中…</p>
         ) : null}
+
+        <div className={styles.deliverySection} data-testid="webhook-deliveries-section">
+          <h3 className={styles.subTitle}>投递历史</h3>
+          <div className={styles.deliveryActions}>
+            <button
+              type="button"
+              data-testid="webhook-deliveries-refresh"
+              disabled={deliveriesLoading}
+              onClick={() => void refreshDeliveries()}
+            >
+              {deliveriesLoading ? '加载中…' : '刷新投递历史'}
+            </button>
+            <button
+              type="button"
+              data-testid="webhook-deliveries-clear"
+              disabled={
+                deliveriesLoading || deliveriesClearing || (deliveries?.length ?? 0) === 0
+              }
+              onClick={() => void handleClearDeliveries()}
+            >
+              {deliveriesClearing ? '清空中…' : '清空投递历史'}
+            </button>
+          </div>
+          {deliveriesError ? (
+            <div className={styles.error} role="alert" data-testid="webhook-deliveries-error">
+              {deliveriesError}
+            </div>
+          ) : null}
+          {deliveriesLoading ? (
+            <p className={styles.hint}>加载中…</p>
+          ) : (deliveries?.length ?? 0) === 0 ? (
+            <p className={styles.hint} data-testid="webhook-deliveries-empty">
+              暂无投递记录
+            </p>
+          ) : (
+            <ul className={styles.deliveryList} data-testid="webhook-deliveries">
+              {deliveries!.map((item) => (
+                <li
+                  key={item.id}
+                  className={styles.deliveryItem}
+                  data-testid={`webhook-delivery-${item.id}`}
+                  data-outcome={item.outcome}
+                >
+                  <span className={styles.deliveryTime}>{formatDateTime(item.receivedAt)}</span>
+                  <span className={styles.deliveryPlatform}>
+                    {DELIVERY_PLATFORM_LABELS[item.platform]}
+                  </span>
+                  <span className={styles.deliveryOutcome}>{DELIVERY_OUTCOME_LABELS[item.outcome]}</span>
+                  {item.eventType ? (
+                    <span
+                      className={styles.deliveryEventType}
+                      data-testid={`webhook-delivery-event-${item.id}`}
+                    >
+                      {item.eventType}
+                    </span>
+                  ) : null}
+                  {item.summary ? (
+                    <span
+                      className={styles.deliverySummary}
+                      data-testid={`webhook-delivery-summary-${item.id}`}
+                    >
+                      {item.summary}
+                    </span>
+                  ) : null}
+                  {item.repoId ? (
+                    <Link
+                      to={`/repos/${item.repoId}`}
+                      className={styles.deliveryRepoLink}
+                      data-testid={`webhook-delivery-repo-${item.id}`}
+                    >
+                      查看仓库
+                    </Link>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </section>
 
       <section className={styles.section} aria-label="已注册仓库">

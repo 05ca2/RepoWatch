@@ -1,6 +1,7 @@
 import { PREVIEW_LIMIT_BYTES } from '../constants';
 import type {
   ApiErrorBody,
+  CancelRunResponse,
   CloudCredentialMeta,
   CloudRepo,
   Event,
@@ -18,8 +19,12 @@ import type {
   Task,
   TaskAgentInfo,
   TaskRun,
+  TaskRunDetail,
   TaskTemplate,
   UpdateTaskBody,
+  WebhookDeliveryList,
+  WebhookDeliveryOutcome,
+  WebhookDeliveryPlatform,
 } from '../types';
 import type { WebhookConfig, WebhookSecretRotateResponse } from '@repo-watch/shared';
 import type { ApiClient } from './client';
@@ -204,6 +209,25 @@ export function rotateWebhookSecret(client: ApiClient): Promise<WebhookSecretRot
   return client.postJson<WebhookSecretRotateResponse>('/api/webhook/secret/rotate', {});
 }
 
+export function getWebhookDeliveries(
+  client: ApiClient,
+  options: {
+    limit?: number;
+    platform?: WebhookDeliveryPlatform;
+    outcome?: WebhookDeliveryOutcome;
+  } = {},
+): Promise<WebhookDeliveryList> {
+  const params = new URLSearchParams();
+  params.set('limit', String(options.limit ?? 50));
+  if (options.platform) params.set('platform', options.platform);
+  if (options.outcome) params.set('outcome', options.outcome);
+  return client.request<WebhookDeliveryList>(`/api/webhook/deliveries?${params.toString()}`);
+}
+
+export function clearWebhookDeliveries(client: ApiClient): Promise<void> {
+  return client.request<void>('/api/webhook/deliveries', { method: 'DELETE' });
+}
+
 export function getMirrorStatus(client: ApiClient, repoId: string): Promise<MirrorInfo> {
   return client.request<MirrorInfo>(repoPath(repoId, '/mirror'));
 }
@@ -259,6 +283,27 @@ export function runTask(client: ApiClient, id: string): Promise<{ runId: string 
 
 export function getTaskRuns(client: ApiClient, id: string, limit = 20): Promise<TaskRun[]> {
   return client.request<TaskRun[]>(taskPath(id, `/runs?limit=${limit}`));
+}
+
+export function getTaskRunDetail(
+  client: ApiClient,
+  taskId: string,
+  runId: string,
+): Promise<TaskRunDetail> {
+  return client.request<TaskRunDetail>(
+    taskPath(taskId, `/runs/${encodeURIComponent(runId)}`),
+  );
+}
+
+export function cancelTaskRun(
+  client: ApiClient,
+  taskId: string,
+  runId: string,
+): Promise<CancelRunResponse> {
+  return client.postJson<CancelRunResponse>(
+    taskPath(taskId, `/runs/${encodeURIComponent(runId)}/cancel`),
+    {},
+  );
 }
 
 export function getTemplates(client: ApiClient): Promise<TaskTemplate[]> {

@@ -261,7 +261,13 @@ export function Manual() {
             重叠到期跳过并记事件，单次超时 30 分钟强杀，停机恢复遗留运行。执行成功后自动{' '}
             <code>git add -A &amp;&amp; git commit</code>（不 push），提交信息为{' '}
             <code>chore(task): &lt;名称&gt; — &lt;YYYY-MM-DD HH:mm&gt;</code>，记录{' '}
-            <code>commitHash</code> 并写入 <code>category=task</code> 事件。
+            <code>commitHash</code> 并写入 <code>category=task</code> 事件。运行记录每条提供
+            「查看详情」链接，进入运行详情页{' '}
+            <code>/automation/console/runs/:taskId/:runId</code>（<code>GET /api/tasks/:id/runs/:runId</code>
+            ）：集中查看触发方式、起止时间、耗时、退出码、提交与错误，完整日志为文件末尾最多
+            200,000 字符（超长显示截断提示），支持复制日志与刷新；运行中的任务可在详情页
+            「取消运行」（<code>POST /api/tasks/:id/runs/:runId/cancel</code>），取消后该次运行
+            记为失败（<code>CANCELLED_BY_USER</code>）并允许立即再次运行。
           </li>
           <li>
             <strong>智能体面板 <code>/automation/agents</code></strong>：实时检测本机 PATH 中的 15
@@ -306,6 +312,14 @@ export function Manual() {
             接收地址，生成 / 轮换密钥（仅生成时一次性明文显示），采用 HMAC-SHA256 签名校验；支持
             push / PR / Issue 事件，<code>ping</code> 不入库，未匹配已注册仓库返回 200 且不入库；
             公网隧道只需暴露这两个 webhook 路径。
+          </li>
+          <li>
+            <strong>Webhook 投递历史</strong>：在「仓库管理 → Webhook → 投递历史」查看最近 20 条
+            入站投递（<code>GET /api/webhook/deliveries?limit=20</code>），每条记录平台（GitHub /
+            GitLab）、事件类型、结果与摘要，共 6 种结果：已接收 / 已忽略 / 未匹配仓库 / 签名无效 /
+            请求体无效 / 密钥未配置；可刷新或清空（<code>DELETE /api/webhook/deliveries</code>）。
+            记录存于 <code>events.db</code> 的 <code>webhook_deliveries</code> 表（最多保留最新 200 条），
+            仅存结果摘要，绝不保存请求体、请求头、签名或密钥。
           </li>
         </ul>
         <p className={styles.source}>来源：README §5 + §6</p>
@@ -414,10 +428,12 @@ export function Manual() {
           </li>
           <li>
             在「自动化 → 总控制台」新建任务（选择已安装智能体与模板或自定义 cron / Prompt），保存后可
-            立即运行并在运行记录中查看日志尾部与自动提交结果；在「智能体面板」查看本机检测结果。
+            立即运行并在运行记录中查看日志尾部与自动提交结果，点「查看详情」进入运行详情页查看完整
+            日志、复制 / 刷新，运行中可取消运行；在「智能体面板」查看本机检测结果。
           </li>
           <li>
-            在「仓库管理 → Webhook」生成 / 轮换密钥并填写 GitHub / GitLab 的 Webhook 地址与签名密钥。
+            在「仓库管理 → Webhook」生成 / 轮换密钥并填写 GitHub / GitLab 的 Webhook 地址与签名密钥，
+            在「投递历史」查看每次入站投递的结果并按需清空。
           </li>
           <li>在右上角设置中切换深色 / 浅色主题与强调色，设置会持久化保存。</li>
           <li>

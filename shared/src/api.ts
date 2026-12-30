@@ -79,3 +79,32 @@ export const OverviewStatsSchema = z.object({
   })),
 });
 export type OverviewStats = z.infer<typeof OverviewStatsSchema>;
+
+// Phase 13 §3.1.2 — webhook delivery history contracts (fixed shapes).
+export const WebhookDeliveryPlatformSchema = z.enum(['github', 'gitlab']);
+export type WebhookDeliveryPlatform = z.infer<typeof WebhookDeliveryPlatformSchema>;
+
+export const WebhookDeliveryOutcomeSchema = z.enum([
+  'accepted', 'ignored', 'unmatched', 'invalid_signature', 'invalid_payload', 'secret_unconfigured',
+]);
+export type WebhookDeliveryOutcome = z.infer<typeof WebhookDeliveryOutcomeSchema>;
+
+export const WebhookDeliverySchema = z.object({
+  id: z.string().uuid(),
+  platform: WebhookDeliveryPlatformSchema,
+  deliveryId: z.string().nullable(),
+  eventType: z.string().nullable(),
+  outcome: WebhookDeliveryOutcomeSchema,
+  statusCode: z.number().int(),
+  repoId: z.string().uuid().nullable(),
+  eventId: z.string().uuid().nullable(),
+  summary: z.string().nullable(),
+  receivedAt: z.string().datetime(),
+});
+export type WebhookDelivery = z.infer<typeof WebhookDeliverySchema>;
+
+export const WebhookDeliveryListSchema = z.object({
+  items: z.array(WebhookDeliverySchema),
+  total: z.number().int().nonnegative(),
+});
+export type WebhookDeliveryList = z.infer<typeof WebhookDeliveryListSchema>;
