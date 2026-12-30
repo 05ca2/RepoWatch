@@ -6,7 +6,9 @@ import type {
   Event,
   FileEntry,
   MirrorInfo,
+  OverviewStats,
   Repository,
+  SearchResponse,
   StatusResponse,
   Task,
   TaskAgentInfo,
@@ -52,6 +54,10 @@ export interface FakeTransportOptions {
   taskPatchError?: CloudReposErrorOption;
   agentsError?: CloudReposErrorOption;
   agentsDelayMs?: number;
+  searchError?: CloudReposErrorOption;
+  searchDelayMs?: number;
+  statsOverviewError?: CloudReposErrorOption;
+  statsDelayMs?: number;
   reposError?: CloudReposErrorOption;
   statusError?: CloudReposErrorOption;
 }
@@ -702,6 +708,107 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
         credentials.splice(index, 1);
         return noContent();
       }
+    }
+
+    if (segments[0] === 'api' && segments[1] === 'search' && segments.length === 2 && httpMethod === 'GET') {
+      if (options.searchDelayMs) {
+        await new Promise((resolve) => setTimeout(resolve, options.searchDelayMs));
+      }
+      if (options.searchError) {
+        const { status, code, message, details } = options.searchError;
+        return errorResponse(status, code, message ?? code, details);
+      }
+      const query = (url.searchParams.get('q') ?? '').trim();
+      const rawLimit = url.searchParams.get('limit');
+      const limit = rawLimit === null ? 5 : Number(rawLimit);
+      if (!query || query.length > 100 || !Number.isInteger(limit) || limit < 1 || limit > 20) {
+        return errorResponse(400, 'VALIDATION_FAILED', 'Invalid search query');
+      }
+      const needle = query.toLowerCase();
+      const matchedRepos = repos
+        .filter((repo) =>
+          [repo.name, repo.path ?? '', repo.remoteUrl ?? ''].some((value) =>
+            value.toLowerCase().includes(needle),
+          ),
+        )
+        .slice(0, limit);
+      const matchedTasks = [...tasks]
+        .filter((task) =>
+          [task.name, task.prompt].some((value) => value.toLowerCase().includes(needle)),
+        )
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        .slice(0, limit);
+      const matchedEvents = events
+        .filter((event) =>
+          [event.action, event.filePath ?? '', JSON.stringify(event.detail)].some((value) =>
+            value.toLowerCase().includes(needle),
+          ),
+        )
+        .sort((a, b) => b.seq - a.seq)
+        .slice(0, limit);
+      const response: SearchResponse = {
+        query,
+        repos: matchedRepos,
+        tasks: matchedTasks,
+        events: matchedEvents,
+      };
+      return jsonResponse(200, response);
+    }
+
+    if (
+      segments[0] === 'api' &&
+      segments[1] === 'stats' &&
+      segments[2] === 'overview' &&
+      segments.length === 3 &&
+      httpMethod === 'GET'
+    ) {
+      if (options.statsDelayMs) {
+        await new Promise((resolve) => setTimeout(resolve, options.statsDelayMs));
+      }
+      if (options.statsOverviewError) {
+        const { status, code, message, details } = options.statsOverviewError;
+        return errorResponse(status, code, message ?? code, details);
+      }
+      const rawDays = url.searchParams.get('days');
+      const days = rawDays === null ? 30 : Number(rawDays);
+      if (!Number.isInteger(days) || days < 7 || days > 90) {
+        return errorResponse(400, 'VALIDATION_FAILED', 'Invalid days parameter');
+      }
+      const now = new Date();
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const tomorrowStart = new Date(todayStart.getTime() + 86400000);
+      const start = new Date(todayStart.getTime() - (days - 1) * 86400000);
+      const dateKey = (date: Date) =>
+        `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+      const daily = Array.from({ length: days }, (_, index) => {
+        const day = new Date(start.getTime() + index * 86400000);
+        return { date: dateKey(day), count: 0 };
+      });
+      const dailyIndex = new Map(daily.map((item, index) => [item.date, index]));
+      const totals = { total: events.length, file: 0, git: 0, cloud: 0, task: 0 };
+      const countsByRepo = new Map<string, number>();
+      for (const event of events) {
+        if (event.category in totals) {
+          totals[event.category as keyof typeof totals] += 1;
+        }
+        countsByRepo.set(event.repoId, (countsByRepo.get(event.repoId) ?? 0) + 1);
+        const ts = Date.parse(event.timestamp);
+        if (!Number.isNaN(ts) && ts >= start.getTime() && ts < tomorrowStart.getTime()) {
+          const index = dailyIndex.get(dateKey(new Date(ts)));
+          if (index !== undefined) daily[index].count += 1;
+        }
+      }
+      const namesById = new Map(repos.map((repo) => [repo.id, repo.name]));
+      const topRepos = [...countsByRepo.entries()]
+        .map(([repoId, count]) => ({ repoId, name: namesById.get(repoId) ?? repoId, count }))
+        .filter((item) => item.count > 0)
+        .sort(
+          (a, b) =>
+            b.count - a.count || a.name.localeCompare(b.name) || a.repoId.localeCompare(b.repoId),
+        )
+        .slice(0, 5);
+      const response: OverviewStats = { days, totals, daily, topRepos };
+      return jsonResponse(200, response);
     }
 
     if (segments[0] === 'api' && segments[1] === 'tasks') {

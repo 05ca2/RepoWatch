@@ -8,8 +8,10 @@ import type {
   CreateTaskBody,
   FileEntry,
   MirrorInfo,
+  OverviewStats,
   Page,
   Repository,
+  SearchResponse,
   ScanResult,
   StarCheckResponse,
   StatusResponse,
@@ -274,4 +276,13 @@ export function previewCron(
 ): Promise<{ next: string[] }> {
   const params = new URLSearchParams({ cron, count: String(count) });
   return client.request<{ next: string[] }>(`/api/tasks/cron/preview?${params.toString()}`);
+}
+
+export function searchAll(client: ApiClient, q: string, limit = 5): Promise<SearchResponse> {
+  const params = new URLSearchParams({ q, limit: String(limit) });
+  return client.request<SearchResponse>(`/api/search?${params.toString()}`);
+}
+
+export function getOverviewStats(client: ApiClient, days = 30): Promise<OverviewStats> {
+  return client.request<OverviewStats>(`/api/stats/overview?days=${days}`);
 }

@@ -4,7 +4,7 @@ import path from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { z } from 'zod';
-import { EventQuerySchema, RegisterRepositoryBodySchema } from '@repo-watch/shared';
+import { EventQuerySchema, RegisterRepositoryBodySchema, type Event } from '@repo-watch/shared';
 import type { EventStore } from '../store/eventStore';
 import type { Registry } from '../registry';
 import { CredentialStore } from '../services/credentials';
@@ -43,6 +43,8 @@ export interface HttpServices {
   watcherState?: (id: string) => 'running' | 'stopped' | 'error';
   frontendDist?: string;
   heartbeatMs?: number;
+  /** Phase 12: injectable clock for /api/stats/overview (tests freeze local time). */
+  now?: () => Date;
   onRepositoryStart?: (id: string) => Promise<void>;
   onRepositoryStop?: (id: string) => Promise<void>;
   onCredentialDeleted?: (platform: 'github' | 'gitlab') => Promise<void>;
@@ -50,6 +52,103 @@ export interface HttpServices {
 }
 const idSchema = z.string().uuid();
 const credentialBody = z.object({ platform: z.enum(['github', 'gitlab']), token: z.string().min(1) });
+
+// Phase 12 §3.2: read-only search & overview stats.
+const SearchQuerySchema = z.object({
+  q: z.string().trim().min(1).max(100),
+  limit: z.coerce.number().int().min(1).max(20).default(5),
+});
+const OverviewQuerySchema = z.object({
+  days: z.coerce.number().int().min(7).max(90).default(30),
+});
+
+/** Case-insensitive substring match; LIKE wildcards are literal (we use JS matching, not SQL LIKE). */
+function containsIgnoreCase(haystack: string, needle: string): boolean {
+  return haystack.toLowerCase().includes(needle.toLowerCase());
+}
+
+/** Zero-padded local date (YYYY-MM-DD) for a Date in the server's local timezone. */
+function localDateKey(date: Date): string {
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function registerOverviewRoutes(app: FastifyInstance, services: HttpServices, taskStore: TaskStore): void {
+  const now = services.now ?? (() => new Date());
+  // §3.2.1 GET /api/search — read-only cross-repo/task/event substring search.
+  app.get('/api/search', async request => {
+    const { q, limit } = SearchQuerySchema.parse(request.query);
+    const trimmed = q.trim();
+    const repos = services.registry.list(true).filter(repo =>
+      containsIgnoreCase(repo.name, trimmed)
+      || containsIgnoreCase(repo.path ?? '', trimmed)
+      || containsIgnoreCase(repo.remoteUrl ?? '', trimmed)
+    ).slice(0, limit);
+    const tasks = taskStore.listTasks().filter(task =>
+      containsIgnoreCase(task.name, trimmed) || containsIgnoreCase(task.prompt, trimmed)
+    ).slice(0, limit);
+    // Whole-store event scan (includes archived repos): match against action,
+    // file_path and the JSON detail text; newest (seq DESC) first.
+    const events: Event[] = [];
+    const rows = services.store.database.db.prepare('SELECT event FROM events ORDER BY seq DESC').all() as { event: string }[];
+    for (const row of rows) {
+      const event = JSON.parse(row.event) as Event;
+      const detailText = JSON.stringify(event.detail);
+      if (containsIgnoreCase(event.action, trimmed)
+        || containsIgnoreCase(event.filePath ?? '', trimmed)
+        || containsIgnoreCase(detailText, trimmed)) {
+        events.push(event);
+        if (events.length >= limit) break;
+      }
+    }
+    return { query: trimmed, repos, tasks, events };
+  });
+
+  // §3.2.2 GET /api/stats/overview — read-only dashboard aggregates.
+  app.get('/api/stats/overview', async request => {
+    const { days } = OverviewQuerySchema.parse(request.query);
+    const current = now();
+    const todayStart = new Date(current.getFullYear(), current.getMonth(), current.getDate());
+    const tomorrowStart = new Date(todayStart);
+    tomorrowStart.setDate(tomorrowStart.getDate() + 1);
+    const start = new Date(todayStart);
+    start.setDate(start.getDate() - (days - 1));
+
+    const totals = { total: 0, file: 0, git: 0, cloud: 0, task: 0 };
+    const dailyCounts = new Map<string, number>();
+    for (let index = 0; index < days; index++) {
+      const day = new Date(start);
+      day.setDate(day.getDate() + index);
+      dailyCounts.set(localDateKey(day), 0);
+    }
+    const perRepo = new Map<string, number>();
+    const allRows = services.store.database.db.prepare('SELECT timestamp, category, repo_id FROM events').all() as
+      { timestamp: string; category: string; repo_id: string }[];
+    for (const row of allRows) {
+      const category = row.category as 'file' | 'git' | 'cloud' | 'task';
+      totals.total += 1;
+      totals[category] += 1;
+      perRepo.set(row.repo_id, (perRepo.get(row.repo_id) ?? 0) + 1);
+      const timestamp = Date.parse(row.timestamp);
+      if (timestamp >= start.getTime() && timestamp < tomorrowStart.getTime()) {
+        const key = localDateKey(new Date(timestamp));
+        if (dailyCounts.has(key)) dailyCounts.set(key, (dailyCounts.get(key) ?? 0) + 1);
+      }
+    }
+    const daily = [...dailyCounts.entries()].map(([date, count]) => ({ date, count }));
+    const topRepos = [...perRepo.entries()]
+      .map(([repoId, count]) => ({ repoId, count, name: services.registry.get(repoId)?.name ?? repoId }))
+      .sort((a, b) =>
+        b.count - a.count
+        || a.name.localeCompare(b.name, 'zh-Hans-CN', { sensitivity: 'base', numeric: true })
+        || a.repoId.localeCompare(b.repoId)
+      )
+      .slice(0, 5)
+      .map(({ repoId, name, count }) => ({ repoId, name, count }));
+    return { days, totals, daily, topRepos };
+  });
+}
+
 function attachment(reply: FastifyReply, filename: string): void {
   reply.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(filename))}`);
 }
@@ -320,6 +419,9 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
     parseCronOrThrow(query.cron);
     return { next: nextRuns(query.cron, new Date(), query.count) };
   });
+
+  // Phase 12 §3.2: global search + dashboard overview (read-only).
+  registerOverviewRoutes(app, services, taskStore);
 
   // Phase 7 webhook intake: encapsulated scope (raw buffer parser + 1MB limit
   // live only here), Host/Origin exempt via security.ts, secret management.

@@ -11,6 +11,7 @@ import {
 import type { ApiClient } from '../api/client';
 import { apiClient } from '../api/instance';
 import { EventList } from '../components/EventList';
+import { OverviewCharts } from '../components/OverviewCharts';
 import { StatCard } from '../components/StatCard';
 import { SyncStatus } from '../components/SyncStatus';
 import { useDashboardStats } from '../hooks/useDashboardStats';
@@ -60,6 +61,7 @@ export function Dashboard({ client = apiClient }: DashboardProps) {
     () => allRepos.filter((repo) => !repo.archived),
     [allRepos],
   );
+  const activeRepoIds = useMemo(() => activeRepos.map((repo) => repo.id), [activeRepos]);
   const { status, loading: statusLoading, error: statusError } = useStatus(client);
   const summaries = useMemo(
     () => mergeRepoSummaries(activeRepos, status ?? EMPTY_STATUS),
@@ -150,6 +152,8 @@ export function Dashboard({ client = apiClient }: DashboardProps) {
               />
             </div>
           </section>
+
+          <OverviewCharts client={client} activeRepoIds={activeRepoIds} />
 
           <section aria-label="仓库列表">
             <div className={styles.cards}>

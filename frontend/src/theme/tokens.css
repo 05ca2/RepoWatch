@@ -45,7 +45,12 @@
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 24px;
+  --space-6: 32px;
+  --radius-lg: 14px;
   --shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.2);
+  --transition-fast: 150ms ease;
+  --focus-ring: 2px;
 }
 
 [data-theme='light'] {

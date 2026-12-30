@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { EventCategorySchema, EventSchema } from './event';
 import { RepositorySchema, WatchOptionsSchema } from './repository';
+import { TaskSchema } from './task';
 
 export const PREVIEW_LIMIT_BYTES = 50 * 1024 * 1024;
 export const FileEntrySchema = z.object({
@@ -48,3 +49,33 @@ export const EventQuerySchema = z.object({
 });
 export type EventQuery = z.input<typeof EventQuerySchema>;
 export { EventSchema };
+
+// Phase 12 §3.1 — global search & dashboard overview contracts (fixed shapes).
+export const SearchResponseSchema = z.object({
+  query: z.string(),
+  repos: z.array(RepositorySchema),
+  tasks: z.array(TaskSchema),
+  events: z.array(EventSchema),
+});
+export type SearchResponse = z.infer<typeof SearchResponseSchema>;
+
+export const OverviewStatsSchema = z.object({
+  days: z.number().int().positive(),
+  totals: z.object({
+    total: z.number().int().nonnegative(),
+    file: z.number().int().nonnegative(),
+    git: z.number().int().nonnegative(),
+    cloud: z.number().int().nonnegative(),
+    task: z.number().int().nonnegative(),
+  }),
+  daily: z.array(z.object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    count: z.number().int().nonnegative(),
+  })),
+  topRepos: z.array(z.object({
+    repoId: z.string().uuid(),
+    name: z.string(),
+    count: z.number().int().positive(),
+  })),
+});
+export type OverviewStats = z.infer<typeof OverviewStatsSchema>;

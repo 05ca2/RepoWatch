@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   PanelLeftClose,
   PanelLeftOpen,
+  Settings,
 } from 'lucide-react';
 import brandLogo from '../assets/brand.png';
 import { useSettings } from '../settings/SettingsContext';
@@ -120,6 +121,14 @@ export function Sidebar() {
         >
           <BookOpen aria-hidden="true" size={18} />
           {collapsed ? null : <span>手册</span>}
+        </NavLink>
+        <NavLink
+          to="/settings"
+          aria-label="设置"
+          className={({ isActive }) => `${styles.link} ${isActive ? styles.active : ''}`}
+        >
+          <Settings aria-hidden="true" size={18} />
+          {collapsed ? null : <span>设置</span>}
         </NavLink>
       </nav>
 

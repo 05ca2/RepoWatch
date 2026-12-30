@@ -15,6 +15,7 @@ import {
 } from '../api/endpoints';
 import { errorMessage } from '../api/errors';
 import { apiClient } from '../api/instance';
+import { useToast } from '../toast/ToastContext';
 import type {
   AgentId,
   Repository,
@@ -79,6 +80,7 @@ export interface TasksProps {
 }
 
 export function Tasks({ client = apiClient }: TasksProps) {
+  const { showToast } = useToast();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [repos, setRepos] = useState<Repository[]>([]);
   const [templates, setTemplates] = useState<TaskTemplate[]>([]);
@@ -307,6 +309,7 @@ export function Tasks({ client = apiClient }: TasksProps) {
           prompt,
         });
         setTasks((prev) => prev.map((task) => (task.id === updated.id ? updated : task)));
+        showToast(`已保存任务：${updated.name}`, 'success');
       } else {
         const created = await createTask(client, {
           name: name.trim(),
@@ -318,6 +321,7 @@ export function Tasks({ client = apiClient }: TasksProps) {
         });
         setTasks((prev) => [...prev, created]);
         setRunsByTask((prev) => ({ ...prev, [created.id]: [] }));
+        showToast(`已创建任务：${created.name}`, 'success');
       }
       resetForm();
     } catch (err) {
@@ -346,6 +350,10 @@ export function Tasks({ client = apiClient }: TasksProps) {
     try {
       const updated = await updateTask(client, task.id, { archived });
       setTasks((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      showToast(
+        archived ? `已归档任务：${updated.name}` : `已取消归档：${updated.name}`,
+        'success',
+      );
     } catch (err) {
       setPageError(errorMessage(err));
     } finally {
@@ -360,6 +368,7 @@ export function Tasks({ client = apiClient }: TasksProps) {
       await runTask(client, task.id);
       await loadRuns(task.id);
       setSelectedTaskId(task.id);
+      showToast(`已开始运行任务：${task.name}`, 'success');
     } catch (err) {
       setPageError(errorMessage(err));
     } finally {
@@ -372,6 +381,7 @@ export function Tasks({ client = apiClient }: TasksProps) {
     setPageError(null);
     try {
       await deleteTask(client, task.id);
+      showToast(`已删除任务：${task.name}`, 'success');
       setTasks((prev) => prev.filter((item) => item.id !== task.id));
       setRunsByTask((prev) => {
         const next = { ...prev };

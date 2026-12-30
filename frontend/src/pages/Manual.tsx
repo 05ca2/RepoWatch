@@ -280,6 +280,27 @@ export function Manual() {
             <code>trae</code> 的可执行文件为 <code>traecli</code>。
           </li>
           <li>
+            <strong>命令面板与全局搜索</strong>：顶栏「打开命令面板」按钮或 <code>⌘K / Ctrl+K</code>
+            打开命令面板，跨仓库 / 任务 / 事件搜索（<code>GET /api/search?q=&amp;limit=5</code>，
+            250ms 防抖），空查询时提供 7 个页面导航与「切换主题」「折叠 / 展开侧边栏」快捷动作；
+            <code>↑ / ↓</code> 选择、<code>Enter</code> 执行、<code>Esc</code> 关闭。
+          </li>
+          <li>
+            <strong>Dashboard 活动趋势</strong>：概览页统计卡下方展示近 7 / 30 / 90 天事件趋势柱、
+            活动热力条、事件分类分布（文件 / Git / 云端 / 任务及百分比）与活跃仓库 Top 5（
+            <code>GET /api/stats/overview?days=30</code>，纯 CSS 自绘，不引入图表依赖）。
+          </li>
+          <li>
+            <strong>通知中心</strong>：顶栏铃铛显示未读数（超过 99 显示 <code>99+</code>），监听全局
+            SSE 自动生成云端事件与任务失败 / 超时 / 跳过通知，支持站内查看 / 全部已读 / 清空，
+            并可按需开启浏览器桌面通知；通知与偏好持久化于本机浏览器 localStorage。
+          </li>
+          <li>
+            <strong>设置中心 <code>/settings</code></strong>：外观与布局（主题 / 强调色 / 时间线密度 /
+            侧边栏折叠）、通知偏好（浏览器桌面通知 / 云端事件通知 / 任务失败通知与权限状态）、
+            快捷键说明与关于 / 数据目录信息；关键操作另有 Toast 轻提示。
+          </li>
+          <li>
             <strong>Webhook</strong>：在「仓库管理 → Webhook」查看 GitHub（
             <code>POST /api/webhooks/github</code>）与 GitLab（<code>POST /api/webhooks/gitlab</code>）
             接收地址，生成 / 轮换密钥（仅生成时一次性明文显示），采用 HMAC-SHA256 签名校验；支持
@@ -399,6 +420,10 @@ export function Manual() {
             在「仓库管理 → Webhook」生成 / 轮换密钥并填写 GitHub / GitLab 的 Webhook 地址与签名密钥。
           </li>
           <li>在右上角设置中切换深色 / 浅色主题与强调色，设置会持久化保存。</li>
+          <li>
+            按 <code>⌘K / Ctrl+K</code> 打开命令面板，搜索仓库、任务或事件并快速跳转；在「设置 →
+            通知」中调整站内与浏览器桌面通知偏好。
+          </li>
         </ol>
 
         <h3>本地路径怎么填</h3>

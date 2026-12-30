@@ -3,6 +3,7 @@ import type { ApiClient } from '../api/client';
 import { getAgents } from '../api/endpoints';
 import { errorMessage } from '../api/errors';
 import { apiClient } from '../api/instance';
+import { useToast } from '../toast/ToastContext';
 import type { TaskAgentInfo } from '../types';
 import styles from '../styles/agents.module.css';
 
@@ -16,6 +17,7 @@ export interface AgentsProps {
 }
 
 export function Agents({ client = apiClient }: AgentsProps) {
+  const { showToast } = useToast();
   const [agents, setAgents] = useState<TaskAgentInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -34,6 +36,9 @@ export function Agents({ client = apiClient }: AgentsProps) {
         const list = await getAgents(client);
         setAgents(list);
         setCheckedAt(formatCheckedAt(new Date()));
+        if (isRefresh) {
+          showToast('智能体检测已刷新', 'success');
+        }
       } catch (err: unknown) {
         setError(errorMessage(err));
       } finally {
@@ -41,7 +46,7 @@ export function Agents({ client = apiClient }: AgentsProps) {
         setRefreshing(false);
       }
     },
-    [client],
+    [client, showToast],
   );
 
   useEffect(() => {

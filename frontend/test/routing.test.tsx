@@ -84,8 +84,10 @@ describe('routing', () => {
     renderAt(`/repos/${REPO_ID_1}`);
     expect(await screen.findByRole('heading', { name: 'repo-watch' })).toBeInTheDocument();
     expect(await screen.findByTestId('file-tree')).toBeInTheDocument();
-    expect(FakeEventSource.instances).toHaveLength(1);
+    // Phase 12：Layout 的通知中心建立一条全局 SSE + RepoDetail 一条页面 SSE
+    expect(FakeEventSource.instances).toHaveLength(2);
     expect(FakeEventSource.instances[0].url).toBe('/api/events/stream');
+    expect(FakeEventSource.instances[1].url).toBe('/api/events/stream');
     act(() => FakeEventSource.instances[0].emitOpen());
     expect(screen.getByTestId('stream-state')).toHaveTextContent('实时连接正常');
   });
@@ -143,5 +145,16 @@ describe('routing', () => {
     renderAt(`/repos/${REPO_ID_1}`);
     expect(await screen.findByRole('heading', { name: 'repo-watch' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '仓库目录' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('renders /settings with sidebar highlight and topbar command palette + notification bell', async () => {
+    installFetchStub();
+    renderAt('/settings');
+    expect(screen.getByRole('heading', { level: 1, name: '设置' })).toBeInTheDocument();
+    expect(await screen.findByTestId('settings-page')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '设置' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: '打开命令面板' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '通知中心' })).toBeInTheDocument();
+    expect(screen.getByTestId('toast-host')).toBeInTheDocument();
   });
 });

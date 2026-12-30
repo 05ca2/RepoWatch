@@ -200,4 +200,21 @@ describe('Manual page', () => {
     expect(security!.textContent).toContain('--flag=<prompt>');
     expect(security!.textContent).toContain('HMAC-SHA256 签名');
   });
+
+  it('documents command palette, overview charts, notification center and settings', () => {
+    render(<Manual />);
+    const features = document.getElementById('manual-features');
+    const quickstart = document.getElementById('manual-quickstart');
+    const text = `${features!.textContent} ${quickstart!.textContent}`;
+    expect(text).toContain('命令面板');
+    expect(text).toContain('⌘K / Ctrl+K');
+    expect(text).toContain('GET /api/search?q=&limit=5');
+    expect(text).toContain('活动趋势');
+    expect(text).toContain('GET /api/stats/overview?days=30');
+    expect(text).toContain('活跃仓库 Top 5');
+    expect(text).toContain('通知中心');
+    expect(text).toContain('浏览器桌面通知');
+    expect(text).toContain('/settings');
+    expect(text).toContain('Toast 轻提示');
+  });
 });

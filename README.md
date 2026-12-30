@@ -50,7 +50,7 @@ npm run build
 
 ## 5. Web 界面与功能总览
 
-侧边栏按「概览 → 仓库目录 → 仓库管理 → 自动化（可折叠分组）→ 手册」排列，支持深色 / 浅色主题（设置中切换并持久化）、侧边栏折叠（仅保留图标与 `aria-label`），右下角提供 GitHub Star 提示（可关闭，关闭 3 天后重现）。
+侧边栏按「概览 → 仓库目录 → 仓库管理 → 自动化（可折叠分组）→ 手册 → 设置」排列，支持深色 / 浅色主题（设置中切换并持久化）、侧边栏折叠（仅保留图标与 `aria-label`），右下角提供 GitHub Star 提示（可关闭，关闭 3 天后重现）。
 
 - **监控引擎**：本地 fs 监听（chokidar，add / modify / delete / rename，指纹 + inode 关联、200ms 去抖、初始基线不重放历史）；git 轮询（30s，commit / branch / tag，push 与 fetch 通过 remote-tracking reflog 的 `update by push` 区分，merge-base 对齐，checkpoint 去重）；云端轮询（5min，GitHub / GitLab PAT，ETag + 事件 id checkpoint 去重，限流指数退避 1min → 30min）。
 - **概览 `/`**：事件统计卡片（总事件 / 今日事件 / 文件事件 / Git 事件 / 云端事件 / 仓库数）、仓库列表、最近活动与 SSE 实时事件流。
@@ -62,10 +62,14 @@ npm run build
   - **智能体面板 `/automation/agents`**：实时 PATH 探测白名单 CLI 智能体（只探测不执行、不缓存），展示可执行文件 `binary`、解析路径与已安装状态，`已检测到 X / N` 动态摘要及「刷新检测」。创建 / 编辑任务**仅能选择本机已安装的智能体**，未安装返回 `422 AGENT_NOT_FOUND`。
   - **15 款白名单智能体**（固定顺序）：`pi`、`codebuddy`（CodeBuddy）、`codex`（Codex）、`claude`（Claude）、`opencode`（OpenCode）、`gemini`（Gemini）、`cursor-agent`（Cursor Agent）、`goose`（Goose）、`grok`（Grok）、`qoder`（Qoder）、`aider`（Aider）、`trae`（Trae，可执行文件 `traecli`）、`zcode`（ZCode）、`copilot`（GitHub Copilot）、`kimi`（Kimi Code）。**Qwen Code 已由 Qoder 替换**，不再支持 `qwen`。
 - **用户手册 `/manual`**：站内 9 章使用说明，与本文档同步。
+- **设置中心 `/settings`**：外观与布局（主题 / 强调色 / 时间线密度 / 侧边栏折叠）、通知偏好（浏览器桌面通知 / 云端事件通知 / 任务失败通知与权限状态）、快捷键说明、关于与数据目录；侧边栏在「手册」后提供「设置」入口。
+- **命令面板（⌘K / Ctrl+K）**：顶栏搜索按钮或快捷键打开，支持跨仓库 / 自动化任务 / 事件全局搜索（250ms 防抖），以及页面导航、切换主题、折叠 / 展开侧边栏等快捷命令；↑↓ 选择、Enter 执行、Esc 关闭。
+- **Dashboard 活动趋势**：概览页统计卡下方展示近 7 / 30 / 90 天事件趋势柱、活动热力条、事件分类分布（文件 / Git / 云端 / 任务）与活跃仓库 Top 5（纯 CSS 自绘，无图表依赖）。
+- **通知中心与 Toast**：顶栏铃铛显示未读数，监听 SSE 自动生成云端事件与任务失败 / 超时 / 跳过通知（站内列表持久化，可开启浏览器桌面通知、全部已读 / 清空 / 在设置中调整偏好）；任务创建、编辑、运行、归档、取消归档、删除与智能体检测刷新等操作显示成功 Toast 轻提示。
 
 ## 6. HTTP API / SSE / Webhook
 
-- REST `/api/*` 提供仓库、事件、文件、云端凭据 / 镜像、Webhook 配置与自动化任务接口；SSE `/api/events/stream` 支持 `Last-Event-ID` 断线补发与分类 / 动作 / 时间 / 关键词过滤；生产模式托管 `frontend/dist` 并支持 SPA 深链回退。
+- REST `/api/*` 提供仓库、事件、文件、云端凭据 / 镜像、Webhook 配置与自动化任务接口；`GET /api/search?q=&limit=5` 跨仓库 / 任务 / 事件只读搜索，`GET /api/stats/overview?days=30` 返回按天趋势、全库分类统计与活跃仓库 Top 5；SSE `/api/events/stream` 支持 `Last-Event-ID` 断线补发与分类 / 动作 / 时间 / 关键词过滤；生产模式托管 `frontend/dist` 并支持 SPA 深链回退。
 - Webhook 接收端点：`POST /api/webhooks/github`、`POST /api/webhooks/gitlab`；HMAC-SHA256 签名校验，支持 push / PR / Issue 等云端事件；`ping` 不入库，未匹配已注册仓库返回 `200` 且不入库。两个 webhook 路径豁免同源 `Origin` 校验（其余修改类 POST / PATCH / DELETE 仍强制同源 Origin）。公网隧道只需暴露这两个 webhook 路径；密钥在「仓库管理 → Webhook」生成 / 轮换，仅生成时一次性明文显示。
 
 ## 7. 安全
