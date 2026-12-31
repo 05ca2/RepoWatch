@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ApiClient } from '../api/client';
 import { apiClient } from '../api/instance';
+import { useI18n } from '../i18n/LanguageContext';
 import { StatusBadge } from '../components/StatusBadge';
 import { useRepos } from '../hooks/useRepos';
 import { useStatus } from '../hooks/useStatus';
@@ -12,39 +13,33 @@ import styles from '../styles/repoCatalog.module.css';
 
 const EMPTY_STATUS: StatusResponse = { uptime: 0, repos: [] };
 
-const TYPE_LABELS: Record<string, string> = {
-  local: '本地',
-  github: 'GitHub',
-  gitlab: 'GitLab',
-};
-
-const STATUS_OPTIONS: Array<{ value: 'all' | 'active' | 'archived'; label: string }> = [
-  { value: 'all', label: '全部' },
-  { value: 'active', label: '活跃' },
-  { value: 'archived', label: '已归档' },
+const STATUS_OPTIONS: Array<{ value: 'all' | 'active' | 'archived'; labelKey: string }> = [
+  { value: 'all', labelKey: 'catalog.all' },
+  { value: 'active', labelKey: 'catalog.active' },
+  { value: 'archived', labelKey: 'catalog.archived' },
 ];
 
-const WATCHER_OPTIONS: Array<{ value: 'all' | 'running' | 'stopped' | 'error'; label: string }> = [
-  { value: 'all', label: '全部' },
-  { value: 'running', label: '运行中' },
-  { value: 'stopped', label: '已停止' },
-  { value: 'error', label: '异常' },
+const WATCHER_OPTIONS: Array<{ value: 'all' | 'running' | 'stopped' | 'error'; labelKey: string }> = [
+  { value: 'all', labelKey: 'catalog.all' },
+  { value: 'running', labelKey: 'catalog.running' },
+  { value: 'stopped', labelKey: 'catalog.stopped' },
+  { value: 'error', labelKey: 'catalog.error' },
 ];
 
-const TYPE_OPTIONS: Array<{ value: 'all' | 'local' | 'github' | 'gitlab'; label: string }> = [
-  { value: 'all', label: '全部' },
+const TYPE_OPTIONS: Array<{ value: 'all' | 'local' | 'github' | 'gitlab'; labelKey: string }> = [
+  { value: 'all', labelKey: 'catalog.all' },
   ...(['local', 'github', 'gitlab'] as const).map((value) => ({
     value,
-    label: TYPE_LABELS[value],
+    labelKey: value === 'local' ? 'common.local' : value,
   })),
 ];
 
-const SORT_OPTIONS: Array<{ value: SortOrder; label: string }> = [
-  { value: 'default', label: '默认（活跃优先）' },
-  { value: 'name-asc', label: '首字母顺序（A→Z）' },
-  { value: 'name-desc', label: '首字母倒序（Z→A）' },
-  { value: 'time-asc', label: '时间顺序（早→晚）' },
-  { value: 'time-desc', label: '时间倒序（晚→早）' },
+const SORT_OPTIONS: Array<{ value: SortOrder; labelKey: string }> = [
+  { value: 'default', labelKey: 'catalog.sortDefault' },
+  { value: 'name-asc', labelKey: 'catalog.sortNameAsc' },
+  { value: 'name-desc', labelKey: 'catalog.sortNameDesc' },
+  { value: 'time-asc', labelKey: 'catalog.sortTimeAsc' },
+  { value: 'time-desc', labelKey: 'catalog.sortTimeDesc' },
 ];
 
 type StatusFilter = 'all' | 'active' | 'archived';
@@ -57,6 +52,7 @@ export interface RepoCatalogProps {
 }
 
 export function RepoCatalog({ client = apiClient }: RepoCatalogProps) {
+  const { t } = useI18n();
   const {
     repos,
     loading: reposLoading,
@@ -142,22 +138,22 @@ export function RepoCatalog({ client = apiClient }: RepoCatalogProps) {
     <div className={styles.page} data-testid="repo-catalog-page">
       <header className={styles.header}>
         <div>
-          <h1 className={styles.title}>仓库目录</h1>
-          <p className={styles.lead}>查看平台已登记的全部仓库及其监控状态，点击名称进入仓库详情。</p>
+          <h1 className={styles.title}>{t('catalog.title')}</h1>
+          <p className={styles.lead}>{t('catalog.lead')}</p>
         </div>
         <button type="button" onClick={handleRefresh}>
-          刷新
+          {t('common.refresh')}
         </button>
       </header>
 
-      <div className={styles.stats} aria-label="仓库统计">
-        <span>全部：{summaries.length}</span>
-        <span>活跃：{activeCount}</span>
-        <span>已归档：{archivedCount}</span>
+      <div className={styles.stats} aria-label={t('catalog.stats')}>
+        <span>{t('catalog.statsAll', { count: summaries.length })}</span>
+        <span>{t('catalog.statsActive', { count: activeCount })}</span>
+        <span>{t('catalog.statsArchived', { count: archivedCount })}</span>
       </div>
 
       <div className={styles.controls} data-testid="catalog-controls">
-        <div className={styles.filterGroup} role="group" aria-label="状态筛选">
+        <div className={styles.filterGroup} role="group" aria-label={t('catalog.filterState')}>
           {STATUS_OPTIONS.map((option) => (
             <button
               key={option.value}
@@ -167,11 +163,11 @@ export function RepoCatalog({ client = apiClient }: RepoCatalogProps) {
               className={statusFilter === option.value ? styles.filterActive : styles.filter}
               onClick={() => setStatusFilter(option.value)}
             >
-              {option.label}
+              {t(option.labelKey)}
             </button>
           ))}
         </div>
-        <div className={styles.filterGroup} role="group" aria-label="运行状态筛选">
+        <div className={styles.filterGroup} role="group" aria-label={t('catalog.filterRuntime')}>
           {WATCHER_OPTIONS.map((option) => (
             <button
               key={option.value}
@@ -181,11 +177,11 @@ export function RepoCatalog({ client = apiClient }: RepoCatalogProps) {
               className={watcherFilter === option.value ? styles.filterActive : styles.filter}
               onClick={() => setWatcherFilter(option.value)}
             >
-              {option.label}
+              {t(option.labelKey)}
             </button>
           ))}
         </div>
-        <div className={styles.filterGroup} role="group" aria-label="类型筛选">
+        <div className={styles.filterGroup} role="group" aria-label={t('catalog.filterType')}>
           {TYPE_OPTIONS.map((option) => (
             <button
               key={option.value}
@@ -195,28 +191,28 @@ export function RepoCatalog({ client = apiClient }: RepoCatalogProps) {
               className={typeFilter === option.value ? styles.filterActive : styles.filter}
               onClick={() => setTypeFilter(option.value)}
             >
-              {option.label}
+              {t(option.labelKey)}
             </button>
           ))}
         </div>
         <div className={styles.sortField}>
-          <span>排序方式</span>
-          <span className={styles.sortHint}>时间按加入时间</span>
+          <span>{t('catalog.sortLabel')}</span>
+          <span className={styles.sortHint}>{t('catalog.sortHint')}</span>
           <select
             data-testid="catalog-sort"
-            aria-label="排序方式"
+            aria-label={t('catalog.sortLabel')}
             value={sort}
             onChange={(event) => setSort(event.target.value as SortOrder)}
           >
             {SORT_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
-                {option.label}
+                {t(option.labelKey)}
               </option>
             ))}
           </select>
         </div>
         <span className={styles.count} data-testid="catalog-count">
-          显示 {filteredSorted.length} / {summaries.length} 个仓库
+          {t('catalog.showing', { shown: filteredSorted.length, total: summaries.length })}
         </span>
         {hasActiveFilters ? (
           <button
@@ -225,23 +221,23 @@ export function RepoCatalog({ client = apiClient }: RepoCatalogProps) {
             data-testid="catalog-reset-filters"
             onClick={resetFilters}
           >
-            重置筛选
+            {t('catalog.reset')}
           </button>
         ) : null}
       </div>
 
       {error ? (
         <div className={styles.error} role="alert" data-testid="repo-catalog-error">
-          加载失败：{error}
+          {t('common.loadFailed', { error })}
         </div>
       ) : null}
-      {loading ? <div className={styles.state}>加载中…</div> : null}
+      {loading ? <div className={styles.state}>{t('common.loading')}</div> : null}
       {!loading && !error && summaries.length === 0 ? (
-        <div className={styles.state}>暂无仓库</div>
+        <div className={styles.state}>{t('catalog.empty')}</div>
       ) : null}
       {!loading && !error && summaries.length > 0 && filteredSorted.length === 0 ? (
         <div className={styles.state} data-testid="catalog-empty-filtered">
-          没有符合筛选条件的仓库
+          {t('catalog.noMatch')}
         </div>
       ) : null}
 
@@ -252,22 +248,22 @@ export function RepoCatalog({ client = apiClient }: RepoCatalogProps) {
               <Link to={`/repos/${repo.id}`} className={styles.name}>
                 {repo.name}
               </Link>
-              <span className={styles.type}>{TYPE_LABELS[repo.type] ?? repo.type}</span>
+              <span className={styles.type}>{repo.type === 'local' ? t('common.local') : repo.type === 'github' ? 'GitHub' : 'GitLab'}</span>
               <StatusBadge state={repo.watcherState} />
               {repo.archived ? (
                 <span className={styles.archived} data-testid={`catalog-archived-${repo.id}`}>
-                  已归档
+                  {t('common.archived')}
                 </span>
               ) : (
-                <span className={styles.active}>活跃</span>
+                <span className={styles.active}>{t('common.active')}</span>
               )}
             </div>
             <div className={styles.meta}>
               <span className={styles.location}>
                 {repo.type === 'local' ? repo.path : repo.remoteUrl}
               </span>
-              <span>上次同步：{formatDateTime(repo.lastSyncedAt)}</span>
-              {repo.type !== 'local' ? <span className={styles.cloud}>云端轮询</span> : null}
+              <span>{t('common.lastSync', { time: formatDateTime(repo.lastSyncedAt) })}</span>
+              {repo.type !== 'local' ? <span className={styles.cloud}>{t('common.cloudPoll')}</span> : null}
             </div>
           </li>
         ))}

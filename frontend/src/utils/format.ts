@@ -1,32 +1,35 @@
+import { tr } from '../i18n/translate';
 import type { EventAction, EventCategory, TaskRunStatus, TaskRunTrigger } from '../types';
 
-export const ACTION_LABELS: Record<EventAction, string> = {
-  add: '新增',
-  modify: '修改',
-  delete: '删除',
-  rename: '重命名',
-  commit: '提交',
-  push: '推送',
-  pull: '拉取',
-  fetch: '获取',
-  merge: '合并',
-  branch: '分支',
-  tag: '标签',
-  cloud_push: '云端推送',
-  pr_open: 'PR 开启',
-  pr_merge: 'PR 合并',
-  pr_close: 'PR 关闭',
-  issue_open: 'Issue 开启',
-  issue_close: 'Issue 关闭',
-  task_run: '任务执行',
-};
 
-export const CATEGORY_LABELS: Record<EventCategory, string> = {
-  file: '文件',
-  git: 'Git',
-  cloud: '云端',
-  task: '任务',
-};
+/** 按当前语言动态取值的标签映射，兼容既有 import 用法。 */
+function localizedRecord<K extends string>(
+  keys: readonly K[],
+  prefix: string,
+): Record<K, string> {
+  return new Proxy({} as Record<K, string>, {
+    get(_target, prop) {
+      if (typeof prop !== 'string') return undefined;
+      return tr(`${prefix}.${prop}`);
+    },
+    ownKeys: () => [...keys],
+    getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
+  });
+}
+
+export const ACTION_LABELS: Record<EventAction, string> = localizedRecord(
+  [
+    'add', 'modify', 'delete', 'rename', 'commit', 'push', 'pull', 'fetch',
+    'merge', 'branch', 'tag', 'cloud_push', 'pr_open', 'pr_merge', 'pr_close',
+    'issue_open', 'issue_close', 'task_run',
+  ] as const,
+  'action',
+);
+
+export const CATEGORY_LABELS: Record<EventCategory, string> = localizedRecord(
+  ['file', 'git', 'cloud', 'task'] as const,
+  'category',
+);
 
 export const EVENT_ACTIONS: EventAction[] = [
   'add',
@@ -50,26 +53,23 @@ export const EVENT_ACTIONS: EventAction[] = [
 ];
 
 export const CRON_PRESETS: Array<{ cron: string; label: string }> = [
-  { cron: '0 8 * * *', label: '每天 8:00' },
-  { cron: '0 * * * *', label: '每小时整点' },
-  { cron: '*/5 * * * *', label: '每 5 分钟' },
-  { cron: '0 9 * * 1-5', label: '工作日 9:00' },
+  { cron: '0 8 * * *', get label() { return tr('cron.daily8'); } },
+  { cron: '0 * * * *', get label() { return tr('cron.hourly'); } },
+  { cron: '*/5 * * * *', get label() { return tr('cron.every5'); } },
+  { cron: '0 9 * * 1-5', get label() { return tr('cron.weekdays9'); } },
 ];
 
-export const RUN_STATUS_LABELS: Record<TaskRunStatus, string> = {
-  running: '运行中',
-  success: '成功',
-  failed: '失败',
-  timeout: '超时',
-  skipped: '已跳过',
-};
+export const RUN_STATUS_LABELS: Record<TaskRunStatus, string> = localizedRecord(
+  ['running', 'success', 'failed', 'timeout', 'skipped'] as const,
+  'runStatus',
+);
 
-export const TRIGGER_LABELS: Record<TaskRunTrigger, string> = {
-  schedule: '定时',
-  manual: '手动',
-};
+export const TRIGGER_LABELS: Record<TaskRunTrigger, string> = localizedRecord(
+  ['schedule', 'manual'] as const,
+  'trigger',
+);
 
-/** 常用表达式转中文文案；无法识别时原样展示 cron。 */
+/** 常用表达式转本地化文案；无法识别时原样展示 cron。 */
 export function describeCron(cron: string): string {
   const preset = CRON_PRESETS.find((item) => item.cron === cron.trim());
   if (preset) {
@@ -82,16 +82,16 @@ export function describeCron(cron: string): string {
   const [minute, hour, dom, month, dow] = fields;
   if (dom === '*' && month === '*' && dow === '*') {
     if (minute === '*' && hour === '*') {
-      return '每分钟';
+      return tr('cron.everyMinute');
     }
     if (minute.startsWith('*/') && hour === '*') {
-      return `每 ${minute.slice(2)} 分钟`;
+      return tr('cron.everyNMinutes', { n: minute.slice(2) });
     }
     if (hour.startsWith('*/') && minute === '0') {
-      return `每 ${hour.slice(2)} 小时`;
+      return tr('cron.everyNHours', { n: hour.slice(2) });
     }
     if (/^\d{1,2}$/.test(hour) && /^\d{1,2}$/.test(minute)) {
-      return `每天 ${hour.padStart(2, '0')}:${minute.padStart(2, '0')}`;
+      return tr('cron.dailyAt', { time: `${hour.padStart(2, '0')}:${minute.padStart(2, '0')}` });
     }
   }
   return cron;
@@ -99,7 +99,7 @@ export function describeCron(cron: string): string {
 
 export function formatDateTime(iso: string | null): string {
   if (!iso) {
-    return '尚未同步';
+    return tr('common.notSynced');
   }
   return iso.replace('T', ' ').slice(0, 19);
 }

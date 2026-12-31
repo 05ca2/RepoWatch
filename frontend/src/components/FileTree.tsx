@@ -1,4 +1,5 @@
 import type { ApiClient } from '../api/client';
+import { useI18n } from '../i18n/LanguageContext';
 import { useFiles } from '../hooks/useFiles';
 import type { FileEntry } from '../types';
 import styles from '../styles/fileTree.module.css';
@@ -11,6 +12,7 @@ export interface FileTreeProps {
 }
 
 export function FileTree({ repoId, client, onSelect, selectedPath }: FileTreeProps) {
+  const { t } = useI18n();
   const { entriesByDir, expanded, loading, error, toggleDir } = useFiles(client, repoId);
 
   function renderDir(dirPath: string) {
@@ -51,12 +53,12 @@ export function FileTree({ repoId, client, onSelect, selectedPath }: FileTreePro
   if (error) {
     return (
       <div className={styles.state} role="alert">
-        文件树加载失败：{error}
+        {t('fileTree.loadFailed', { error })}
       </div>
     );
   }
   if (loading) {
-    return <div className={styles.state}>文件树加载中…</div>;
+    return <div className={styles.state}>{t('fileTree.loading')}</div>;
   }
   return (
     <div className={styles.root} data-testid="file-tree">

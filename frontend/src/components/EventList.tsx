@@ -1,4 +1,5 @@
 import type { Event } from '../types';
+import { useI18n } from '../i18n/LanguageContext';
 import { useSettings } from '../settings/SettingsContext';
 import { EventItem } from './EventItem';
 import styles from '../styles/eventList.module.css';
@@ -16,35 +17,37 @@ export function EventList({
   events,
   loading = false,
   error = null,
-  emptyText = '暂无事件',
+  emptyText,
   repoNames,
 }: EventListProps) {
+  const { t } = useI18n();
+  const resolvedEmptyText = emptyText ?? t('event.empty');
   const { settings } = useSettings();
   const density = settings.timelineDensity;
 
   if (error) {
     return (
       <div className={styles.state} role="alert" data-density={density}>
-        加载失败：{error}
+        {t('common.loadFailed', { error })}
       </div>
     );
   }
   if (loading) {
     return (
       <div className={styles.state} data-density={density}>
-        加载中…
+        {t('common.loading')}
       </div>
     );
   }
   if (events.length === 0) {
     return (
       <div className={styles.state} data-density={density}>
-        {emptyText}
+        {resolvedEmptyText}
       </div>
     );
   }
   return (
-    <div className={styles.list} role="list" aria-label="事件列表" data-density={density}>
+    <div className={styles.list} role="list" aria-label={t('event.listAria')} data-density={density}>
       {events.map((event) => (
         <div role="listitem" key={event.id}>
           <EventItem event={event} repoName={repoNames?.[event.repoId]} />

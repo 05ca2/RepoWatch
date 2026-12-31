@@ -5,6 +5,7 @@ import type { ApiClient } from '../api/client';
 import { searchAll } from '../api/endpoints';
 import { errorMessage } from '../api/errors';
 import { apiClient } from '../api/instance';
+import { useI18n } from '../i18n/LanguageContext';
 import { useSettings } from '../settings/SettingsContext';
 import type { SearchResponse } from '../types';
 import { ACTION_LABELS, formatDateTime } from '../utils/format';
@@ -25,6 +26,7 @@ export interface CommandPaletteProps {
 }
 
 export function CommandPalette({ client = apiClient }: CommandPaletteProps) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const { settings, setTheme, setSidebarCollapsed } = useSettings();
   const [open, setOpen] = useState(false);
@@ -107,26 +109,28 @@ export function CommandPalette({ client = apiClient }: CommandPaletteProps) {
   );
 
   const options = useMemo<PaletteOption[]>(() => {
+    const groupNav = t('palette.groupNav');
+    const groupActions = t('palette.groupActions');
     const nav: PaletteOption[] = [
-      { key: 'nav-home', group: '页面导航', label: '概览', detail: '/', onSelect: () => navigate('/') },
-      { key: 'nav-repos', group: '页面导航', label: '仓库目录', detail: '/repos', onSelect: () => navigate('/repos') },
-      { key: 'nav-manage', group: '页面导航', label: '仓库管理', detail: '/manage', onSelect: () => navigate('/manage') },
-      { key: 'nav-console', group: '页面导航', label: '总控制台', detail: '/automation/console', onSelect: () => navigate('/automation/console') },
-      { key: 'nav-agents', group: '页面导航', label: '智能体面板', detail: '/automation/agents', onSelect: () => navigate('/automation/agents') },
-      { key: 'nav-settings', group: '页面导航', label: '设置', detail: '/settings', onSelect: () => navigate('/settings') },
-      { key: 'nav-manual', group: '页面导航', label: '用户手册', detail: '/manual', onSelect: () => navigate('/manual') },
+      { key: 'nav-home', group: groupNav, label: t('sidebar.overview'), detail: '/', onSelect: () => navigate('/') },
+      { key: 'nav-repos', group: groupNav, label: t('sidebar.repos'), detail: '/repos', onSelect: () => navigate('/repos') },
+      { key: 'nav-manage', group: groupNav, label: t('sidebar.manage'), detail: '/manage', onSelect: () => navigate('/manage') },
+      { key: 'nav-console', group: groupNav, label: t('sidebar.console'), detail: '/automation/console', onSelect: () => navigate('/automation/console') },
+      { key: 'nav-agents', group: groupNav, label: t('sidebar.agents'), detail: '/automation/agents', onSelect: () => navigate('/automation/agents') },
+      { key: 'nav-settings', group: groupNav, label: t('sidebar.settings'), detail: '/settings', onSelect: () => navigate('/settings') },
+      { key: 'nav-manual', group: groupNav, label: t('palette.navManual'), detail: '/manual', onSelect: () => navigate('/manual') },
       {
         key: 'action-theme',
-        group: '快捷动作',
-        label: '切换主题',
-        detail: settings.theme === 'dark' ? '切换到亮色' : '切换到暗色',
+        group: groupActions,
+        label: t('palette.toggleTheme'),
+        detail: settings.theme === 'dark' ? t('palette.toLight') : t('palette.toDark'),
         onSelect: () => setTheme(settings.theme === 'dark' ? 'light' : 'dark'),
       },
       {
         key: 'action-sidebar',
-        group: '快捷动作',
-        label: settings.sidebarCollapsed ? '展开侧边栏' : '折叠侧边栏',
-        detail: '侧边栏',
+        group: groupActions,
+        label: settings.sidebarCollapsed ? t('sidebar.expand') : t('sidebar.collapse'),
+        detail: t('palette.sidebar'),
         onSelect: () => setSidebarCollapsed(!settings.sidebarCollapsed),
       },
     ];
@@ -139,27 +143,27 @@ export function CommandPalette({ client = apiClient }: CommandPaletteProps) {
     }
     const repoOptions: PaletteOption[] = result.repos.map((repo) => ({
       key: `repo-${repo.id}`,
-      group: '仓库',
+      group: t('palette.groupRepos'),
       label: repo.name,
       detail: repo.path ?? repo.remoteUrl ?? repo.type,
       onSelect: () => navigate(`/repos/${repo.id}`),
     }));
     const taskOptions: PaletteOption[] = result.tasks.map((task) => ({
       key: `task-${task.id}`,
-      group: '任务',
+      group: t('palette.groupTasks'),
       label: task.name,
       detail: `${task.agent} · ${task.repoId}`,
       onSelect: () => navigate('/automation/console'),
     }));
     const eventOptions: PaletteOption[] = result.events.map((event) => ({
       key: `event-${event.id}`,
-      group: '事件',
+      group: t('palette.groupEvents'),
       label: ACTION_LABELS[event.action],
       detail: `${event.filePath ?? JSON.stringify(event.detail)} · ${formatDateTime(event.timestamp)}`,
       onSelect: () => navigate(`/repos/${event.repoId}`),
     }));
     return [...filteredNav, ...repoOptions, ...taskOptions, ...eventOptions];
-  }, [navigate, query, result, settings.theme, settings.sidebarCollapsed, setTheme, setSidebarCollapsed]);
+  }, [navigate, query, result, settings.theme, settings.sidebarCollapsed, setTheme, setSidebarCollapsed, t]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -196,13 +200,13 @@ export function CommandPalette({ client = apiClient }: CommandPaletteProps) {
         ref={triggerRef}
         type="button"
         className={styles.trigger}
-        aria-label="打开命令面板"
+        aria-label={t('palette.open')}
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => setOpen((value) => !value)}
       >
         <Search aria-hidden="true" size={16} />
-        <span className={styles.triggerLabel}>搜索…</span>
+        <span className={styles.triggerLabel}>{t('palette.trigger')}</span>
         <kbd className={styles.shortcut}>⌘K</kbd>
       </button>
       {open ? (
@@ -211,15 +215,15 @@ export function CommandPalette({ client = apiClient }: CommandPaletteProps) {
             className={styles.dialog}
             role="dialog"
             aria-modal="true"
-            aria-label="命令面板"
+            aria-label={t('palette.dialog')}
             onMouseDown={(event) => event.stopPropagation()}
           >
             <div className={styles.inputRow}>
               <Search aria-hidden="true" size={16} />
               <input
                 ref={inputRef}
-                aria-label="搜索仓库、任务或事件"
-                placeholder="搜索仓库、任务或事件…"
+                aria-label={t('palette.inputLabel')}
+                placeholder={t('palette.inputPlaceholder')}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={handleInputKeyDown}
@@ -227,7 +231,7 @@ export function CommandPalette({ client = apiClient }: CommandPaletteProps) {
               <button
                 type="button"
                 className={styles.close}
-                aria-label="关闭命令面板"
+                aria-label={t('palette.close')}
                 onClick={close}
               >
                 <X aria-hidden="true" size={14} />
@@ -239,9 +243,9 @@ export function CommandPalette({ client = apiClient }: CommandPaletteProps) {
                   {searchError}
                 </div>
               ) : null}
-              {loading ? <div className={styles.state}>搜索中…</div> : null}
+              {loading ? <div className={styles.state}>{t('common.searching')}</div> : null}
               {!loading && trimmed && options.length === 0 ? (
-                <div className={styles.state}>无匹配结果</div>
+                <div className={styles.state}>{t('palette.noResults')}</div>
               ) : null}
               {grouped.map(([group, items]) => (
                 <div key={group} className={styles.group}>
@@ -263,7 +267,7 @@ export function CommandPalette({ client = apiClient }: CommandPaletteProps) {
                 </div>
               ))}
             </div>
-            <footer className={styles.footer}>↑↓ 选择 · Enter 执行 · Esc 关闭</footer>
+            <footer className={styles.footer}>{t('palette.footer')}</footer>
           </div>
         </div>
       ) : null}

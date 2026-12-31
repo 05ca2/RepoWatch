@@ -3,6 +3,7 @@ import type { ApiClient } from '../api/client';
 import { getAgents } from '../api/endpoints';
 import { errorMessage } from '../api/errors';
 import { apiClient } from '../api/instance';
+import { useI18n } from '../i18n/LanguageContext';
 import { useToast } from '../toast/ToastContext';
 import type { TaskAgentInfo } from '../types';
 import styles from '../styles/agents.module.css';
@@ -17,6 +18,7 @@ export interface AgentsProps {
 }
 
 export function Agents({ client = apiClient }: AgentsProps) {
+  const { t } = useI18n();
   const { showToast } = useToast();
   const [agents, setAgents] = useState<TaskAgentInfo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -37,7 +39,7 @@ export function Agents({ client = apiClient }: AgentsProps) {
         setAgents(list);
         setCheckedAt(formatCheckedAt(new Date()));
         if (isRefresh) {
-          showToast('智能体检测已刷新', 'success');
+          showToast(t('agents.toastRefreshed'), 'success');
         }
       } catch (err: unknown) {
         setError(errorMessage(err));
@@ -59,16 +61,16 @@ export function Agents({ client = apiClient }: AgentsProps) {
     <div className={styles.page} data-testid="agents-page">
       <header className={styles.header}>
         <div>
-          <h1 className={styles.title}>智能体面板</h1>
+          <h1 className={styles.title}>{t('agents.title')}</h1>
           <p className={styles.lead}>
-            检测本机 PATH 中已安装的白名单 CLI 智能体（只探测不执行）；创建自动化时只能选择已检测到的智能体。
+            {t('agents.lead')}
           </p>
         </div>
       </header>
 
-      <section className={styles.summary} aria-label="检测结果摘要">
+      <section className={styles.summary} aria-label={t('agents.summary')}>
         <span data-testid="agents-summary">
-          {loading ? '检测中…' : `已检测到 ${availableCount} / ${agents.length}`}
+          {loading ? t('agents.detecting') : t('agents.detected', { available: availableCount, total: agents.length })}
         </span>
         <button
           type="button"
@@ -76,21 +78,21 @@ export function Agents({ client = apiClient }: AgentsProps) {
           disabled={loading || refreshing}
           onClick={() => void detect(true)}
         >
-          {refreshing ? '检测中…' : '刷新检测'}
+          {refreshing ? t('agents.detecting') : t('agents.refresh')}
         </button>
         {checkedAt ? (
           <span className={styles.muted} data-testid="agents-checked-at">
-            检测时间：{checkedAt}
+            {t('agents.checkedAt', { time: checkedAt })}
           </span>
         ) : null}
       </section>
 
       {error ? (
         <div className={styles.error} role="alert" data-testid="agents-error">
-          检测失败：{error}
+          {t('agents.detectFailed', { error })}
         </div>
       ) : null}
-      {loading ? <div className={styles.state}>加载中…</div> : null}
+      {loading ? <div className={styles.state}>{t('common.loading')}</div> : null}
 
       <div className={styles.grid}>
         {agents.map((agent) => (
@@ -106,18 +108,18 @@ export function Agents({ client = apiClient }: AgentsProps) {
                 className={styles.badge}
                 data-available={agent.available ? 'true' : 'false'}
               >
-                {agent.available ? '已安装' : '未检测到'}
+                {agent.available ? t('agents.installed') : t('agents.notDetected')}
               </span>
             </div>
             <p className={styles.status} data-testid={`agent-status-${agent.id}`}>
-              {agent.available ? '已安装' : '未检测到'}
+              {agent.available ? t('agents.installed') : t('agents.notDetected')}
             </p>
             <dl className={styles.details}>
-              <dt>可执行文件</dt>
+              <dt>{t('agents.binary')}</dt>
               <dd data-testid={`agent-binary-${agent.id}`}>{agent.binary}</dd>
-              <dt>解析路径</dt>
+              <dt>{t('agents.path')}</dt>
               <dd data-testid={`agent-path-${agent.id}`}>
-                {agent.path ?? '未在 PATH 中找到可执行文件'}
+                {agent.path ?? t('agents.noBinary')}
               </dd>
             </dl>
           </article>

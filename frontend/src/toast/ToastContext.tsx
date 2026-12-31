@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { useI18n } from '../i18n/LanguageContext';
 import styles from '../styles/toast.module.css';
 
 export type ToastVariant = 'info' | 'success' | 'error';
@@ -22,6 +23,7 @@ const AUTO_DISMISS_MS = 4000;
 const MAX_TOASTS = 3;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
   const [items, setItems] = useState<ToastItem[]>([]);
   const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
   const seq = useRef(0);
@@ -81,7 +83,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <button
               type="button"
               className={styles.close}
-              aria-label="关闭通知"
+              aria-label={t('toast.close')}
               onClick={() => dismiss(item.id)}
             >
               <X aria-hidden="true" size={14} />

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Bell } from 'lucide-react';
+import { useI18n } from '../i18n/LanguageContext';
 import { useNotification } from '../notifications/NotificationContext';
 import { formatDateTime } from '../utils/format';
 import styles from '../styles/notificationBell.module.css';
 
 export function NotificationBell() {
+  const { t } = useI18n();
   const { items, unreadCount, markRead, markAllRead, clearAll } = useNotification();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -44,7 +46,7 @@ export function NotificationBell() {
         ref={buttonRef}
         type="button"
         className={styles.bell}
-        aria-label="通知中心"
+        aria-label={t('bell.open')}
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => setOpen((value) => !value)}
@@ -57,20 +59,20 @@ export function NotificationBell() {
         ) : null}
       </button>
       {open ? (
-        <div className={styles.panel} role="dialog" aria-label="通知中心">
+        <div className={styles.panel} role="dialog" aria-label={t('bell.open')}>
           <header className={styles.header}>
-            <h2 className={styles.title}>通知中心</h2>
+            <h2 className={styles.title}>{t('bell.open')}</h2>
             <div className={styles.headerActions}>
               <button type="button" disabled={unreadCount === 0} onClick={markAllRead}>
-                全部已读
+                {t('bell.markAll')}
               </button>
               <button type="button" disabled={items.length === 0} onClick={clearAll}>
-                清空
+                {t('bell.clear')}
               </button>
             </div>
           </header>
           {items.length === 0 ? (
-            <div className={styles.empty}>暂无通知</div>
+            <div className={styles.empty}>{t('bell.empty')}</div>
           ) : (
             <ul className={styles.list}>
               {items.map((item) => (
@@ -98,7 +100,7 @@ export function NotificationBell() {
           )}
           <footer className={styles.footer}>
             <Link to="/settings" onClick={() => setOpen(false)}>
-              通知设置
+              {t('bell.settings')}
             </Link>
           </footer>
         </div>

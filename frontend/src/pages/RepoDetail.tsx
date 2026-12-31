@@ -4,6 +4,7 @@ import type { ApiClient } from '../api/client';
 import { getMirrorStatus, syncMirror } from '../api/endpoints';
 import { errorMessage } from '../api/errors';
 import { apiClient } from '../api/instance';
+import { useI18n } from '../i18n/LanguageContext';
 import { EventList } from '../components/EventList';
 import { FilePreview } from '../components/FilePreview';
 import { FileTree } from '../components/FileTree';
@@ -26,10 +27,10 @@ import { ACTION_LABELS, CATEGORY_LABELS, EVENT_ACTIONS, formatDateTime } from '.
 import { mergeRepoSummaries } from '../viewModel';
 import styles from '../styles/repoDetail.module.css';
 
-const MIRROR_STATUS_LABELS: Record<MirrorStatus, string> = {
-  syncing: '镜像同步中',
-  ready: '镜像就绪',
-  error: '镜像同步失败',
+const MIRROR_STATUS_KEYS: Record<MirrorStatus, string> = {
+  syncing: 'repoDetail.mirrorSyncing',
+  ready: 'repoDetail.mirrorReady',
+  error: 'repoDetail.mirrorError',
 };
 
 const EMPTY_STATUS: StatusResponse = { uptime: 0, repos: [] };
@@ -47,6 +48,7 @@ export interface RepoDetailProps {
 }
 
 export function RepoDetail({ client = apiClient }: RepoDetailProps) {
+  const { t } = useI18n();
   const params = useParams<{ id: string }>();
   const repoId = params.id ?? '';
 
@@ -67,7 +69,7 @@ export function RepoDetail({ client = apiClient }: RepoDetailProps) {
   const repoError =
     reposError ||
     statusError ||
-    (!repoId ? '缺少仓库 ID' : !repoLoading && !repo ? '仓库不存在' : null);
+    (!repoId ? t('repoDetail.missingId') : !repoLoading && !repo ? t('repoDetail.notFound') : null);
 
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   useEffect(() => {
@@ -182,12 +184,12 @@ export function RepoDetail({ client = apiClient }: RepoDetailProps) {
     <div className={styles.page}>
       <div className={styles.topBar}>
         <Link className={styles.back} to="/">
-          ← 返回概览
+          {t('repoDetail.back')}
         </Link>
       </div>
 
       <header className={styles.repoHeader}>
-        <h1 className={styles.title}>{repo ? repo.name : repoId || '仓库详情'}</h1>
+        <h1 className={styles.title}>{repo ? repo.name : repoId || t('repoDetail.fallbackTitle')}</h1>
         <div className={styles.repoMeta}>
           {repo ? <span>{repo.type}</span> : null}
           <SyncStatus
@@ -203,13 +205,13 @@ export function RepoDetail({ client = apiClient }: RepoDetailProps) {
                 data-testid="mirror-status"
               >
                 {mirror
-                  ? MIRROR_STATUS_LABELS[mirror.status]
+                  ? t(MIRROR_STATUS_KEYS[mirror.status])
                   : mirrorError
-                    ? '镜像状态获取失败'
-                    : '镜像状态加载中…'}
+                    ? t('repoDetail.mirrorLoadFailed')
+                    : t('repoDetail.mirrorLoading')}
               </span>
               <span className={styles.mirrorSynced} data-testid="mirror-last-synced">
-                镜像同步时间：{formatDateTime(mirror?.lastSyncedAt ?? null)}
+                {t('repoDetail.mirrorSyncTime', { time: formatDateTime(mirror?.lastSyncedAt ?? null) })}
               </span>
               <button
                 type="button"
@@ -218,11 +220,11 @@ export function RepoDetail({ client = apiClient }: RepoDetailProps) {
                 disabled={mirrorBusy}
                 onClick={() => void handleSyncMirror()}
               >
-                {mirrorBusy ? '同步中…' : '立即同步'}
+                {mirrorBusy ? t('repoDetail.syncing') : t('repoDetail.syncNow')}
               </button>
               {mirror?.status === 'error' ? (
                 <span className={styles.mirrorError} role="alert" data-testid="mirror-error">
-                  {mirror.message ?? '镜像同步失败'}
+                  {mirror.message ?? t('repoDetail.mirrorError')}
                 </span>
               ) : null}
             </span>
@@ -230,24 +232,24 @@ export function RepoDetail({ client = apiClient }: RepoDetailProps) {
         </div>
         <span className={styles.streamState} data-testid="stream-state">
           {streamState === 'open'
-            ? '实时连接正常'
+            ? t('repoDetail.streamOk')
             : streamState === 'error'
-              ? '实时连接已断开，自动重连中…'
-              : '实时连接中…'}
+              ? t('repoDetail.streamReconnecting')
+              : t('repoDetail.streamConnecting')}
         </span>
       </header>
 
       {repoError ? (
         <div className={styles.error} role="alert">
-          加载失败：{repoError}
+          {t('common.loadFailed', { error: repoError })}
         </div>
       ) : null}
 
-      <section className={styles.eventsSection} aria-label="事件流">
-        <h2 className={styles.sectionTitle}>事件流</h2>
+      <section className={styles.eventsSection} aria-label={t('repoDetail.events')}>
+        <h2 className={styles.sectionTitle}>{t('repoDetail.events')}</h2>
         <div className={styles.filters}>
           <div className={styles.field}>
-            <label htmlFor="filter-category">分类</label>
+            <label htmlFor="filter-category">{t('repoDetail.category')}</label>
             <select
               id="filter-category"
               value={category}
@@ -256,7 +258,7 @@ export function RepoDetail({ client = apiClient }: RepoDetailProps) {
                 setPage(1);
               }}
             >
-              <option value="">全部</option>
+              <option value="">{t('common.all')}</option>
               <option value="file">{CATEGORY_LABELS.file}</option>
               <option value="git">{CATEGORY_LABELS.git}</option>
               <option value="cloud">{CATEGORY_LABELS.cloud}</option>
@@ -264,7 +266,7 @@ export function RepoDetail({ client = apiClient }: RepoDetailProps) {
             </select>
           </div>
           <div className={styles.field}>
-            <label htmlFor="filter-action">动作</label>
+            <label htmlFor="filter-action">{t('repoDetail.action')}</label>
             <select
               id="filter-action"
               value={action}
@@ -273,7 +275,7 @@ export function RepoDetail({ client = apiClient }: RepoDetailProps) {
                 setPage(1);
               }}
             >
-              <option value="">全部</option>
+              <option value="">{t('common.all')}</option>
               {EVENT_ACTIONS.map((item) => (
                 <option key={item} value={item}>
                   {ACTION_LABELS[item]}
@@ -282,7 +284,7 @@ export function RepoDetail({ client = apiClient }: RepoDetailProps) {
             </select>
           </div>
           <div className={styles.field}>
-            <label htmlFor="filter-from">开始时间</label>
+            <label htmlFor="filter-from">{t('repoDetail.from')}</label>
             <input
               id="filter-from"
               type="datetime-local"
@@ -294,7 +296,7 @@ export function RepoDetail({ client = apiClient }: RepoDetailProps) {
             />
           </div>
           <div className={styles.field}>
-            <label htmlFor="filter-to">结束时间</label>
+            <label htmlFor="filter-to">{t('repoDetail.to')}</label>
             <input
               id="filter-to"
               type="datetime-local"
@@ -306,11 +308,11 @@ export function RepoDetail({ client = apiClient }: RepoDetailProps) {
             />
           </div>
           <div className={styles.field}>
-            <label htmlFor="filter-search">文件路径搜索</label>
+            <label htmlFor="filter-search">{t('repoDetail.fileSearch')}</label>
             <input
               id="filter-search"
               type="search"
-              placeholder="按 filePath 子串搜索"
+              placeholder={t('repoDetail.fileSearchPlaceholder')}
               value={q}
               onChange={(e) => {
                 setQ(e.target.value);
@@ -319,7 +321,7 @@ export function RepoDetail({ client = apiClient }: RepoDetailProps) {
             />
           </div>
           <div className={styles.field}>
-            <label htmlFor="filter-page-size">每页条数</label>
+            <label htmlFor="filter-page-size">{t('repoDetail.pageSize')}</label>
             <select
               id="filter-page-size"
               value={pageSize}
@@ -337,7 +339,7 @@ export function RepoDetail({ client = apiClient }: RepoDetailProps) {
 
         {newEventCount > 0 ? (
           <div className={styles.newEvents} data-testid="new-events-hint" role="status">
-            有 {newEventCount} 条新事件
+            {t('repoDetail.newEvents', { count: newEventCount })}
             <button
               type="button"
               onClick={() => {
@@ -349,7 +351,7 @@ export function RepoDetail({ client = apiClient }: RepoDetailProps) {
                 }
               }}
             >
-              查看最新
+              {t('repoDetail.viewLatest')}
             </button>
           </div>
         ) : null}
@@ -363,28 +365,28 @@ export function RepoDetail({ client = apiClient }: RepoDetailProps) {
 
         <div className={styles.pagination}>
           <button type="button" disabled={page <= 1} onClick={() => setPage((prev) => prev - 1)}>
-            上一页
+            {t('repoDetail.prevPage')}
           </button>
           <span>
-            第 {page} / {totalPages} 页（共 {total} 条）
+            {t('repoDetail.pageInfo', { page, totalPages, total })}
           </span>
           <button
             type="button"
             disabled={page >= totalPages}
             onClick={() => setPage((prev) => prev + 1)}
           >
-            下一页
+            {t('repoDetail.nextPage')}
           </button>
         </div>
       </section>
 
-      <section className={styles.filesSection} aria-label="文件浏览器">
-        <h2 className={styles.sectionTitle}>文件浏览器</h2>
+      <section className={styles.filesSection} aria-label={t('repoDetail.files')}>
+        <h2 className={styles.sectionTitle}>{t('repoDetail.files')}</h2>
         {isCloudRepo && (mirror?.status === 'syncing' || mirror?.status === 'error') ? (
           <div className={styles.mirrorNotice} role="status" data-testid="mirror-file-notice">
             {mirror.status === 'syncing'
-              ? '镜像同步中，文件列表暂不可用，请稍后再试'
-              : mirror.message ?? '镜像同步失败，文件暂不可用'}
+              ? t('repoDetail.mirrorFilesPending')
+              : mirror.message ?? t('repoDetail.mirrorFilesError')}
           </div>
         ) : null}
         <div className={styles.browser}>

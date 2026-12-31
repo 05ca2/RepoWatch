@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Settings, X } from 'lucide-react';
+import { useI18n } from '../i18n/LanguageContext';
 import {
   useSettings,
   type Accent,
@@ -8,16 +9,11 @@ import {
 } from './SettingsContext';
 import styles from '../styles/settingsPanel.module.css';
 
-const ACCENT_LABELS: Record<Accent, string> = {
-  blue: '蓝色',
-  green: '绿色',
-  purple: '紫色',
-  orange: '橙色',
-  cyan: '青色',
-};
+const ACCENTS: Accent[] = ['blue', 'green', 'purple', 'orange', 'cyan'];
 
 /** 右上角齿轮 + 设置面板（role=dialog、aria-modal、Esc 关闭并还原焦点）。 */
 export function SettingsPanel() {
+  const { t } = useI18n();
   const { settings, setTheme, setAccent, setSidebarCollapsed, setTimelineDensity } =
     useSettings();
   const [open, setOpen] = useState(false);
@@ -50,7 +46,7 @@ export function SettingsPanel() {
         ref={gearRef}
         type="button"
         className={styles.gear}
-        aria-label="打开设置"
+        aria-label={t('settingsPanel.open')}
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => setOpen((value) => !value)}
@@ -58,14 +54,19 @@ export function SettingsPanel() {
         <Settings aria-hidden="true" size={18} />
       </button>
       {open ? (
-        <div className={styles.panel} role="dialog" aria-modal="true" aria-label="设置">
+        <div
+          className={styles.panel}
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('settingsPanel.dialog')}
+        >
           <header className={styles.panelHeader}>
-            <h2 className={styles.panelTitle}>个性化设置</h2>
+            <h2 className={styles.panelTitle}>{t('settingsPanel.title')}</h2>
             <button
               ref={closeButtonRef}
               type="button"
               className={styles.close}
-              aria-label="关闭设置"
+              aria-label={t('settingsPanel.close')}
               onClick={close}
             >
               <X aria-hidden="true" size={16} />
@@ -73,42 +74,42 @@ export function SettingsPanel() {
           </header>
 
           <div className={styles.field}>
-            <label htmlFor="settings-theme">主题</label>
+            <label htmlFor="settings-theme">{t('settings.theme')}</label>
             <select
               id="settings-theme"
               value={settings.theme}
               onChange={(event) => setTheme(event.target.value as ThemeMode)}
             >
-              <option value="dark">暗色</option>
-              <option value="light">亮色</option>
-              <option value="system">跟随系统</option>
+              <option value="dark">{t('settings.dark')}</option>
+              <option value="light">{t('settings.light')}</option>
+              <option value="system">{t('settings.system')}</option>
             </select>
           </div>
 
           <div className={styles.field}>
-            <label htmlFor="settings-accent">强调色</label>
+            <label htmlFor="settings-accent">{t('settings.accent')}</label>
             <select
               id="settings-accent"
               value={settings.accent}
               onChange={(event) => setAccent(event.target.value as Accent)}
             >
-              {(Object.keys(ACCENT_LABELS) as Accent[]).map((accent) => (
+              {ACCENTS.map((accent) => (
                 <option key={accent} value={accent}>
-                  {ACCENT_LABELS[accent]}
+                  {t(`settings.accent.${accent}`)}
                 </option>
               ))}
             </select>
           </div>
 
           <div className={styles.field}>
-            <label htmlFor="settings-density">时间线密度</label>
+            <label htmlFor="settings-density">{t('settings.density')}</label>
             <select
               id="settings-density"
               value={settings.timelineDensity}
               onChange={(event) => setTimelineDensity(event.target.value as TimelineDensity)}
             >
-              <option value="comfortable">舒适</option>
-              <option value="compact">紧凑</option>
+              <option value="comfortable">{t('settings.comfortable')}</option>
+              <option value="compact">{t('settings.compact')}</option>
             </select>
           </div>
 
@@ -119,7 +120,7 @@ export function SettingsPanel() {
               checked={settings.sidebarCollapsed}
               onChange={(event) => setSidebarCollapsed(event.target.checked)}
             />
-            侧边栏折叠
+            {t('settings.sidebarCollapsed')}
           </label>
         </div>
       ) : null}

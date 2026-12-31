@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import type { ApiClient } from '../api/client';
 import { apiClient } from '../api/instance';
+import { useI18n } from '../i18n/LanguageContext';
+import { tr } from '../i18n/translate';
 import { EventList } from '../components/EventList';
 import { OverviewCharts } from '../components/OverviewCharts';
 import { StatCard } from '../components/StatCard';
@@ -19,14 +21,8 @@ import { useGlobalTimeline } from '../hooks/useEvents';
 import { useRepos } from '../hooks/useRepos';
 import { useStatus } from '../hooks/useStatus';
 import type { StatusResponse } from '../types';
-import { mergeRepoSummaries, type RepoSummary } from '../viewModel';
+import { mergeRepoSummaries } from '../viewModel';
 import styles from '../styles/dashboard.module.css';
-
-const TYPE_LABELS: Record<RepoSummary['type'], string> = {
-  local: '本地',
-  github: 'GitHub',
-  gitlab: 'GitLab',
-};
 
 const EMPTY_STATUS: StatusResponse = { uptime: 0, repos: [] };
 
@@ -44,7 +40,7 @@ function repoCountValue(loading: boolean, active: number | null, archived: numbe
   if (active === null || archived === null) {
     return '-';
   }
-  return `活跃 ${active} · 归档 ${archived}`;
+  return tr('dashboard.repoSummary', { active, archived });
 }
 
 export interface DashboardProps {
@@ -52,6 +48,7 @@ export interface DashboardProps {
 }
 
 export function Dashboard({ client = apiClient }: DashboardProps) {
+  const { t } = useI18n();
   // Phase 8W §3.4：唯一一次 /api/repos?includeArchived=1 请求，活跃集合由同一份数据过滤得到
   const { repos: allRepos, loading: reposLoading, error: reposError } = useRepos({
     client,
@@ -96,57 +93,57 @@ export function Dashboard({ client = apiClient }: DashboardProps) {
 
   return (
     <div className={styles.page}>
-      <h1 className={styles.title}>仓库概览</h1>
+      <h1 className={styles.title}>{t('dashboard.title')}</h1>
       {error ? (
         <div className={styles.error} role="alert">
-          加载失败：{error}
+          {t('common.loadFailed', { error })}
         </div>
       ) : null}
       {loading ? (
-        <div className={styles.loading}>加载中…</div>
+        <div className={styles.loading}>{t('common.loading')}</div>
       ) : (
         <>
-          <section className={styles.statsSection} aria-label="事件统计">
+          <section className={styles.statsSection} aria-label={t('dashboard.stats')}>
             <div className={styles.statsHeader}>
-              <h2 className={styles.sectionTitle}>事件统计</h2>
+              <h2 className={styles.sectionTitle}>{t('dashboard.stats')}</h2>
               <button type="button" className={styles.refreshButton} onClick={reloadStats}>
-                刷新
+                {t('common.refresh')}
               </button>
             </div>
             <div className={styles.stats}>
               <StatCard
                 testId="stat-total"
-                label="总事件"
+                label={t('dashboard.statTotal')}
                 icon={<Activity aria-hidden="true" size={16} />}
                 value={statValue(statsLoading, stats.total)}
               />
               <StatCard
                 testId="stat-today"
-                label="今日事件"
+                label={t('dashboard.statToday')}
                 icon={<Clock aria-hidden="true" size={16} />}
                 value={statValue(statsLoading, stats.today)}
               />
               <StatCard
                 testId="stat-file"
-                label="文件事件"
+                label={t('dashboard.statFile')}
                 icon={<FileText aria-hidden="true" size={16} />}
                 value={statValue(statsLoading, stats.file)}
               />
               <StatCard
                 testId="stat-git"
-                label="Git 事件"
+                label={t('dashboard.statGit')}
                 icon={<GitBranch aria-hidden="true" size={16} />}
                 value={statValue(statsLoading, stats.git)}
               />
               <StatCard
                 testId="stat-cloud"
-                label="云端事件"
+                label={t('dashboard.statCloud')}
                 icon={<Cloud aria-hidden="true" size={16} />}
                 value={statValue(statsLoading, stats.cloud)}
               />
               <StatCard
                 testId="stat-repos"
-                label="仓库数"
+                label={t('dashboard.statRepos')}
                 icon={<FolderGit2 aria-hidden="true" size={16} />}
                 value={repoCountValue(statsLoading, stats.activeRepos, stats.archivedRepos)}
               />
@@ -155,7 +152,7 @@ export function Dashboard({ client = apiClient }: DashboardProps) {
 
           <OverviewCharts client={client} activeRepoIds={activeRepoIds} />
 
-          <section aria-label="仓库列表">
+          <section aria-label={t('dashboard.repoList')}>
             <div className={styles.cards}>
               {summaries.map((repo) => (
                 <article key={repo.id} className={styles.card} data-testid={`repo-card-${repo.id}`}>
@@ -165,7 +162,7 @@ export function Dashboard({ client = apiClient }: DashboardProps) {
                     </Link>
                   </header>
                   <div className={styles.cardMeta}>
-                    <span className={styles.type}>{TYPE_LABELS[repo.type]}</span>
+                    <span className={styles.type}>{repo.type === 'local' ? t('common.local') : repo.type}</span>
                     <SyncStatus
                       lastSyncedAt={repo.lastSyncedAt}
                       watcherState={repo.watcherState}
@@ -178,13 +175,13 @@ export function Dashboard({ client = apiClient }: DashboardProps) {
             </div>
           </section>
 
-          <section className={styles.timeline} aria-label="最近活动">
-            <h2 className={styles.sectionTitle}>最近活动</h2>
+          <section className={styles.timeline} aria-label={t('dashboard.recent')}>
+            <h2 className={styles.sectionTitle}>{t('dashboard.recent')}</h2>
             <EventList
               events={events}
               loading={timelineLoading}
               error={timelineError}
-              emptyText="暂无活动"
+              emptyText={t('dashboard.recentEmpty')}
               repoNames={repoNames}
             />
           </section>

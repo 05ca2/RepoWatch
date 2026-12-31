@@ -3,17 +3,13 @@ import type { ApiClient } from '../api/client';
 import { getOverviewStats } from '../api/endpoints';
 import { errorMessage } from '../api/errors';
 import { apiClient } from '../api/instance';
+import { useI18n } from '../i18n/LanguageContext';
 import type { OverviewStats } from '../types';
 import styles from '../styles/overviewCharts.module.css';
 
 const DAY_OPTIONS = [7, 30, 90] as const;
 
-const CATEGORIES: Array<{ key: 'file' | 'git' | 'cloud' | 'task'; label: string }> = [
-  { key: 'file', label: '文件' },
-  { key: 'git', label: 'Git' },
-  { key: 'cloud', label: '云端' },
-  { key: 'task', label: '任务' },
-];
+const CATEGORY_KEYS: Array<'file' | 'git' | 'cloud' | 'task'> = ['file', 'git', 'cloud', 'task'];
 
 function levelFor(count: number, max: number): number {
   if (max <= 0 || count <= 0) return 0;
@@ -31,6 +27,7 @@ export interface OverviewChartsProps {
 }
 
 export function OverviewCharts({ client = apiClient, activeRepoIds }: OverviewChartsProps) {
+  const { t } = useI18n();
   const [days, setDays] = useState<number>(30);
   const [stats, setStats] = useState<OverviewStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -64,10 +61,10 @@ export function OverviewCharts({ client = apiClient, activeRepoIds }: OverviewCh
   }, [stats, activeRepoIds]);
 
   return (
-    <section className={styles.section} aria-label="活动趋势">
+    <section className={styles.section} aria-label={t('chart.section')}>
       <header className={styles.header}>
-        <h2 className={styles.title}>活动趋势</h2>
-        <div className={styles.days} role="group" aria-label="统计天数">
+        <h2 className={styles.title}>{t('chart.section')}</h2>
+        <div className={styles.days} role="group" aria-label={t('chart.daysGroup')}>
           {DAY_OPTIONS.map((option) => (
             <button
               key={option}
@@ -77,7 +74,7 @@ export function OverviewCharts({ client = apiClient, activeRepoIds }: OverviewCh
               className={days === option ? styles.dayActive : styles.day}
               onClick={() => setDays(option)}
             >
-              近 {option} 天
+              {t('chart.lastDays', { days: option })}
             </button>
           ))}
         </div>
@@ -86,14 +83,14 @@ export function OverviewCharts({ client = apiClient, activeRepoIds }: OverviewCh
       {loading ? (
         <div className={styles.state} data-testid="overview-loading">
           <div className={styles.skeleton} />
-          <span>加载中…</span>
+          <span>{t('common.loading')}</span>
         </div>
       ) : null}
       {error ? (
         <div className={styles.error} role="alert">
-          活动趋势加载失败：{error}
+          {t('chart.loadError', { error })}
           <button type="button" onClick={() => setVersion((value) => value + 1)}>
-            重试
+            {t('common.retry')}
           </button>
         </div>
       ) : null}
@@ -102,16 +99,16 @@ export function OverviewCharts({ client = apiClient, activeRepoIds }: OverviewCh
         <div className={styles.grid}>
           <div className={styles.panel}>
             <div className={styles.panelHeader}>
-              <h3>事件趋势</h3>
+              <h3>{t('chart.trendTitle')}</h3>
               <span className={styles.muted}>
-                峰值 {maxDaily} · 窗口合计 {totalInWindow}
+                {t('chart.peak', { max: maxDaily, total: totalInWindow })}
               </span>
             </div>
             <div
               className={styles.trendBars}
               data-testid="trend-bars"
               role="img"
-              aria-label={`近 ${days} 天事件趋势`}
+              aria-label={t('chart.trendAria', { days })}
             >
               {daily.map((item) => (
                 <div
@@ -120,7 +117,7 @@ export function OverviewCharts({ client = apiClient, activeRepoIds }: OverviewCh
                   data-testid="trend-bar"
                   data-date={item.date}
                   data-count={item.count}
-                  title={`${item.date}：${item.count} 条`}
+                  title={t('chart.barTitle', { date: item.date, count: item.count })}
                   style={{ height: `${Math.max(4, Math.round((item.count / Math.max(maxDaily, 1)) * 100))}%` }}
                 />
               ))}
@@ -129,8 +126,8 @@ export function OverviewCharts({ client = apiClient, activeRepoIds }: OverviewCh
 
           <div className={styles.panel}>
             <div className={styles.panelHeader}>
-              <h3>活动热力</h3>
-              <span className={styles.muted}>少 → 多</span>
+              <h3>{t('chart.heatTitle')}</h3>
+              <span className={styles.muted}>{t('chart.lessToMore')}</span>
             </div>
             <div className={styles.heatmap} data-testid="heatmap">
               {daily.map((item) => (
@@ -141,26 +138,27 @@ export function OverviewCharts({ client = apiClient, activeRepoIds }: OverviewCh
                   data-date={item.date}
                   data-count={item.count}
                   data-level={levelFor(item.count, maxDaily)}
-                  title={`${item.date}：${item.count} 条`}
+                  title={t('chart.barTitle', { date: item.date, count: item.count })}
                 />
               ))}
             </div>
             <div className={styles.legend}>
-              <span>少</span>
+              <span>{t('chart.less')}</span>
               {[0, 1, 2, 3, 4].map((level) => (
                 <span key={level} className={styles.legendCell} data-level={level} />
               ))}
-              <span>多</span>
+              <span>{t('chart.more')}</span>
             </div>
           </div>
 
           <div className={styles.panel}>
             <div className={styles.panelHeader}>
-              <h3>事件分类分布</h3>
-              <span className={styles.muted}>全库共 {totals.total} 条</span>
+              <h3>{t('chart.distribution')}</h3>
+              <span className={styles.muted}>{t('chart.totalEvents', { total: totals.total })}</span>
             </div>
             <div className={styles.categories}>
-              {CATEGORIES.map(({ key, label }) => {
+              {CATEGORY_KEYS.map((key) => {
+                const label = t(`category.${key}`);
                 const count = totals[key];
                 const percent = totals.total > 0 ? Math.round((count / totals.total) * 100) : 0;
                 return (
@@ -174,7 +172,7 @@ export function OverviewCharts({ client = apiClient, activeRepoIds }: OverviewCh
                       <span style={{ width: `${percent}%` }} />
                     </div>
                     <span className={styles.categoryValue}>
-                      {count}（{percent}%）
+                      {t('chart.categoryValue', { count, percent })}
                     </span>
                   </div>
                 );
@@ -184,10 +182,10 @@ export function OverviewCharts({ client = apiClient, activeRepoIds }: OverviewCh
 
           <div className={styles.panel}>
             <div className={styles.panelHeader}>
-              <h3>活跃仓库 Top 5</h3>
+              <h3>{t('chart.topRepos')}</h3>
             </div>
             {topRepos.length === 0 ? (
-              <div className={styles.muted}>暂无仓库活动</div>
+              <div className={styles.muted}>{t('chart.noActivity')}</div>
             ) : (
               <ol className={styles.topRepos} data-testid="top-repos">
                 {topRepos.map((item) => (

@@ -14,11 +14,13 @@ import {
   Settings,
 } from 'lucide-react';
 import brandLogo from '../assets/brand.png';
+import { useI18n } from '../i18n/LanguageContext';
 import { useSettings } from '../settings/SettingsContext';
 import styles from '../styles/sidebar.module.css';
 
 /** 可折叠侧边栏：展开态显示图标+文本，折叠态仅图标（aria-label 保留可访问名）。 */
 export function Sidebar() {
+  const { t } = useI18n();
   const { settings, setSidebarCollapsed } = useSettings();
   const collapsed = settings.sidebarCollapsed;
   const location = useLocation();
@@ -34,19 +36,19 @@ export function Sidebar() {
     <>
       <NavLink
         to="/automation/console"
-        aria-label="总控制台"
+        aria-label={t('sidebar.console')}
         className={({ isActive }) => `${styles.subLink} ${isActive ? styles.active : ''}`}
       >
         <Gauge aria-hidden="true" size={16} />
-        {collapsed ? null : <span>总控制台</span>}
+        {collapsed ? null : <span>{t('sidebar.console')}</span>}
       </NavLink>
       <NavLink
         to="/automation/agents"
-        aria-label="智能体面板"
+        aria-label={t('sidebar.agents')}
         className={({ isActive }) => `${styles.subLink} ${isActive ? styles.active : ''}`}
       >
         <Bot aria-hidden="true" size={16} />
-        {collapsed ? null : <span>智能体面板</span>}
+        {collapsed ? null : <span>{t('sidebar.agents')}</span>}
       </NavLink>
     </>
   );
@@ -56,38 +58,38 @@ export function Sidebar() {
       className={`${styles.sidebar} ${collapsed ? styles.collapsed : ''}`}
       data-testid="sidebar"
       data-collapsed={collapsed ? 'true' : 'false'}
-      aria-label="侧边栏"
+      aria-label={t('sidebar.aria')}
     >
-      <Link to="/" className={styles.brand} aria-label="Repo Watch 首页">
+      <Link to="/" className={styles.brand} aria-label={t('sidebar.brand')}>
         <img src={brandLogo} alt="" className={styles.brandLogo} width={20} height={20} />
         {collapsed ? null : <span className={styles.brandText}>Repo Watch</span>}
       </Link>
 
-      <nav className={styles.nav} aria-label="主导航">
+      <nav className={styles.nav} aria-label={t('sidebar.mainNav')}>
         <NavLink
           to="/"
           end
-          aria-label="概览"
+          aria-label={t('sidebar.overview')}
           className={({ isActive }) => `${styles.link} ${isActive ? styles.active : ''}`}
         >
           <LayoutDashboard aria-hidden="true" size={18} />
-          {collapsed ? null : <span>概览</span>}
+          {collapsed ? null : <span>{t('sidebar.overview')}</span>}
         </NavLink>
         <NavLink
           to="/repos"
-          aria-label="仓库目录"
+          aria-label={t('sidebar.repos')}
           className={({ isActive }) => `${styles.link} ${isActive ? styles.active : ''}`}
         >
           <FolderKanban aria-hidden="true" size={18} />
-          {collapsed ? null : <span>仓库目录</span>}
+          {collapsed ? null : <span>{t('sidebar.repos')}</span>}
         </NavLink>
         <NavLink
           to="/manage"
-          aria-label="仓库管理"
+          aria-label={t('sidebar.manage')}
           className={({ isActive }) => `${styles.link} ${isActive ? styles.active : ''}`}
         >
           <FolderGit2 aria-hidden="true" size={18} />
-          {collapsed ? null : <span>仓库管理</span>}
+          {collapsed ? null : <span>{t('sidebar.manage')}</span>}
         </NavLink>
 
         {collapsed ? null : (
@@ -96,11 +98,11 @@ export function Sidebar() {
             className={styles.groupHeader}
             aria-expanded={automationOpen}
             aria-controls="automation-subnav"
-            aria-label="自动化"
+            aria-label={t('sidebar.automation')}
             onClick={() => setAutomationOpen((value) => !value)}
           >
             <Bot aria-hidden="true" size={18} />
-            <span>自动化</span>
+            <span>{t('sidebar.automation')}</span>
             {automationOpen ? (
               <ChevronDown aria-hidden="true" size={14} className={styles.chevron} />
             ) : (
@@ -116,26 +118,26 @@ export function Sidebar() {
 
         <NavLink
           to="/manual"
-          aria-label="手册"
+          aria-label={t('sidebar.manual')}
           className={({ isActive }) => `${styles.link} ${isActive ? styles.active : ''}`}
         >
           <BookOpen aria-hidden="true" size={18} />
-          {collapsed ? null : <span>手册</span>}
+          {collapsed ? null : <span>{t('sidebar.manual')}</span>}
         </NavLink>
         <NavLink
           to="/settings"
-          aria-label="设置"
+          aria-label={t('sidebar.settings')}
           className={({ isActive }) => `${styles.link} ${isActive ? styles.active : ''}`}
         >
           <Settings aria-hidden="true" size={18} />
-          {collapsed ? null : <span>设置</span>}
+          {collapsed ? null : <span>{t('sidebar.settings')}</span>}
         </NavLink>
       </nav>
 
       <button
         type="button"
         className={styles.collapseButton}
-        aria-label={collapsed ? '展开侧边栏' : '折叠侧边栏'}
+        aria-label={collapsed ? t('sidebar.expand') : t('sidebar.collapse')}
         onClick={() => setSidebarCollapsed(!collapsed)}
       >
         {collapsed ? (

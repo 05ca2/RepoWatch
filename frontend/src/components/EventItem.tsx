@@ -1,3 +1,4 @@
+import { tr } from '../i18n/translate';
 import type { Event } from '../types';
 import {
   ACTION_LABELS,
@@ -19,8 +20,8 @@ function renderDetail(event: Event) {
       return (
         <div className={styles.detail}>
           <span className={styles.path}>{event.filePath}</span>
-          <span>大小：{formatBytes(detail.sizeBytes)}</span>
-          {detail.isBinary ? <span className={styles.tag}>二进制</span> : null}
+          <span>{tr('event.size', { size: formatBytes(detail.sizeBytes) })}</span>
+          {detail.isBinary ? <span className={styles.tag}>{tr('event.binary')}</span> : null}
         </div>
       );
     case 'rename':
@@ -29,7 +30,7 @@ function renderDetail(event: Event) {
           <span className={styles.path}>
             {detail.oldPath} → {detail.newPath}
           </span>
-          <span>相似度：{Math.round(detail.similarity * 100)}%</span>
+          <span>{tr('event.similarity', { similarity: Math.round(detail.similarity * 100) })}</span>
         </div>
       );
     case 'commit':
@@ -37,21 +38,21 @@ function renderDetail(event: Event) {
         <div className={styles.detail}>
           <code className={styles.hash}>{shortHash(detail.commitHash)}</code>
           <span className={styles.message}>{detail.message}</span>
-          <span>作者：{detail.author}</span>
-          <span>分支：{detail.branch}</span>
+          <span>{tr('event.author', { author: detail.author })}</span>
+          <span>{tr('event.branch', { branch: detail.branch })}</span>
           <span>
-            {detail.filesChanged} 个文件，+{detail.insertions} / -{detail.deletions}
+            {tr('event.filesChanged', { files: detail.filesChanged, insertions: detail.insertions, deletions: detail.deletions })}
           </span>
         </div>
       );
     case 'push':
       return (
         <div className={styles.detail}>
-          <span>分支：{detail.branch}</span>
+          <span>{tr('event.branch', { branch: detail.branch })}</span>
           <span>
             {shortHash(detail.fromHash)} → {shortHash(detail.toHash)}
           </span>
-          <span>{detail.commitCount} 个提交</span>
+          <span>{tr('event.commits', { count: detail.commitCount })}</span>
         </div>
       );
     case 'pull':
@@ -59,7 +60,7 @@ function renderDetail(event: Event) {
     case 'merge':
       return (
         <div className={styles.detail}>
-          <span>分支：{detail.branch}</span>
+          <span>{tr('event.branch', { branch: detail.branch })}</span>
           <span>
             {shortHash(detail.fromHash)} → {shortHash(detail.toHash)}
           </span>
@@ -69,19 +70,19 @@ function renderDetail(event: Event) {
     case 'tag':
       return (
         <div className={styles.detail}>
-          <span>引用：{detail.refName}</span>
-          <span>{detail.op === 'create' ? '创建' : '删除'}</span>
+          <span>{tr('event.ref', { ref: detail.refName })}</span>
+          <span>{tr(detail.op === 'create' ? 'event.create' : 'event.remove')}</span>
         </div>
       );
     case 'cloud_push':
       return (
         <div className={styles.detail}>
-          <span>引用：{detail.ref}</span>
+          <span>{tr('event.ref', { ref: detail.ref })}</span>
           <span>
             {shortHash(detail.beforeHash)} → {shortHash(detail.afterHash)}
           </span>
-          <span>{detail.commitCount} 个提交</span>
-          <span>推送者：{detail.pusher}</span>
+          <span>{tr('event.commits', { count: detail.commitCount })}</span>
+          <span>{tr('event.pusher', { pusher: detail.pusher })}</span>
         </div>
       );
     case 'pr_open':
@@ -94,21 +95,21 @@ function renderDetail(event: Event) {
           <span className={styles.message}>
             #{detail.number} {detail.title}
           </span>
-          <span>作者：{detail.author}</span>
+          <span>{tr('event.author', { author: detail.author })}</span>
           <a href={detail.url} target="_blank" rel="noreferrer">
-            查看链接
+            {tr('common.viewLink')}
           </a>
         </div>
       );
     case 'task_run':
       return (
         <div className={styles.detail} data-testid="task-run-detail">
-          <span className={styles.message}>任务：{detail.taskName}</span>
-          <span>状态：{RUN_STATUS_LABELS[detail.status]}</span>
-          {detail.exitCode !== null ? <span>退出码：{detail.exitCode}</span> : null}
+          <span className={styles.message}>{tr('event.task', { name: detail.taskName })}</span>
+          <span>{tr('event.status', { status: RUN_STATUS_LABELS[detail.status] })}</span>
+          {detail.exitCode !== null ? <span>{tr('event.exitCode', { code: detail.exitCode })}</span> : null}
           {detail.commitHash !== null ? (
             <span>
-              提交：<code className={styles.hash}>{shortHash(detail.commitHash)}</code>
+              {tr('event.commit')}<code className={styles.hash}>{shortHash(detail.commitHash)}</code>
             </span>
           ) : null}
         </div>
@@ -146,8 +147,8 @@ export function EventItem({ event, repoName }: EventItemProps) {
       </header>
       {renderDetail(event)}
       <footer className={styles.footer}>
-        {repoName ? <span className={styles.repoName}>仓库：{repoName}</span> : null}
-        <span>来源：{event.source}</span>
+        {repoName ? <span className={styles.repoName}>{tr('event.repo', { name: repoName })}</span> : null}
+        <span>{tr('event.source', { source: event.source })}</span>
       </footer>
     </article>
   );

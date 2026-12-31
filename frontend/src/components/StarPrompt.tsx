@@ -3,6 +3,7 @@ import { Star, X } from 'lucide-react';
 import type { ApiClient } from '../api/client';
 import { checkStarred } from '../api/endpoints';
 import { apiClient } from '../api/instance';
+import { useI18n } from '../i18n/LanguageContext';
 import styles from '../styles/starPrompt.module.css';
 
 export const STAR_REPO_URL = 'https://github.com/05ca2/repository-control-app';
@@ -70,6 +71,7 @@ export interface StarPromptProps {
 
 /** 右下角 GitHub Star 推荐卡片（v2 三态：ask → confirm → thanks/not-starred）。 */
 export function StarPrompt({ client = apiClient, now = () => Date.now() }: StarPromptProps) {
+  const { t } = useI18n();
   const [phase, setPhase] = useState<Phase>(() => initialPhase(now));
   const [checking, setChecking] = useState(false);
 
@@ -144,10 +146,10 @@ export function StarPrompt({ client = apiClient, now = () => Date.now() }: StarP
 
   if (phase === 'confirm') {
     return (
-      <aside className={styles.card} data-testid="star-prompt" aria-label="GitHub Star 确认">
+      <aside className={styles.card} data-testid="star-prompt" aria-label={t('star.ariaAsk')}>
         <Star aria-hidden="true" size={16} className={styles.icon} />
         <p className={styles.text} data-testid="star-confirm-text">
-          你 star 了吗？
+          {t('star.didYouStar')}
         </p>
         <div className={styles.actions}>
           <button
@@ -157,7 +159,7 @@ export function StarPrompt({ client = apiClient, now = () => Date.now() }: StarP
             disabled={checking}
             onClick={() => void handleYes()}
           >
-            {checking ? '检测中…' : 'Star 了'}
+            {checking ? t('star.checking') : t('star.starred')}
           </button>
           <button
             type="button"
@@ -166,14 +168,14 @@ export function StarPrompt({ client = apiClient, now = () => Date.now() }: StarP
             disabled={checking}
             onClick={handleDismiss}
           >
-            还没
+            {t('star.notYet')}
           </button>
         </div>
         <button
           type="button"
           className={styles.close}
           data-testid="star-close"
-          aria-label="关闭 Star 提示"
+          aria-label={t('star.close')}
           onClick={handleDismiss}
         >
           <X aria-hidden="true" size={14} />
@@ -184,16 +186,16 @@ export function StarPrompt({ client = apiClient, now = () => Date.now() }: StarP
 
   if (phase === 'thanks') {
     return (
-      <aside className={styles.card} data-testid="star-prompt" aria-label="感谢 Star">
+      <aside className={styles.card} data-testid="star-prompt" aria-label={t('star.ariaThanks')}>
         <Star aria-hidden="true" size={16} className={styles.icon} />
         <p className={styles.text} data-testid="star-thanks">
-          感谢 ⭐！你的支持对我们很重要
+          {t('star.thanks')}
         </p>
         <button
           type="button"
           className={styles.close}
           data-testid="star-close"
-          aria-label="关闭 Star 提示"
+          aria-label={t('star.close')}
           onClick={() => setPhase('hidden')}
         >
           <X aria-hidden="true" size={14} />
@@ -204,10 +206,10 @@ export function StarPrompt({ client = apiClient, now = () => Date.now() }: StarP
 
   if (phase === 'not-starred') {
     return (
-      <aside className={styles.card} data-testid="star-prompt" aria-label="尚未 Star">
+      <aside className={styles.card} data-testid="star-prompt" aria-label={t('star.ariaNotStarred')}>
         <Star aria-hidden="true" size={16} className={styles.icon} />
         <p className={styles.text} data-testid="star-not-starred">
-          还没 star 哦，期待你的 ⭐
+          {t('star.notStarred')}
         </p>
         <a
           className={styles.link}
@@ -217,13 +219,13 @@ export function StarPrompt({ client = apiClient, now = () => Date.now() }: StarP
           rel="noopener noreferrer"
           onClick={handleLinkClick}
         >
-          再去看看
+          {t('star.visitAgain')}
         </a>
         <button
           type="button"
           className={styles.close}
           data-testid="star-close"
-          aria-label="关闭 Star 提示"
+          aria-label={t('star.close')}
           onClick={handleDismiss}
         >
           <X aria-hidden="true" size={14} />
@@ -233,9 +235,9 @@ export function StarPrompt({ client = apiClient, now = () => Date.now() }: StarP
   }
 
   return (
-    <aside className={styles.card} data-testid="star-prompt" aria-label="GitHub Star 提示">
+    <aside className={styles.card} data-testid="star-prompt" aria-label={t('star.ariaHint')}>
       <Star aria-hidden="true" size={16} className={styles.icon} />
-      <p className={styles.text}>喜欢 Repo Watch？去 GitHub 给个 ⭐ 吧</p>
+      <p className={styles.text}>{t('star.hint')}</p>
       <a
         className={styles.link}
         data-testid="star-link"
@@ -244,13 +246,13 @@ export function StarPrompt({ client = apiClient, now = () => Date.now() }: StarP
         rel="noopener noreferrer"
         onClick={handleLinkClick}
       >
-        GitHub 仓库
+        {t('star.repoLink')}
       </a>
       <button
         type="button"
         className={styles.close}
         data-testid="star-close"
-        aria-label="关闭 Star 提示"
+        aria-label={t('star.close')}
         onClick={handleDismiss}
       >
         <X aria-hidden="true" size={14} />

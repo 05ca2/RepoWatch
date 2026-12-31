@@ -29,6 +29,7 @@ import type {
 import type { WebhookConfig, WebhookSecretRotateResponse } from '@repo-watch/shared';
 import type { ApiClient } from './client';
 import { ApiClientError, errorMessage, toApiClientError } from './errors';
+import { tr } from '../i18n/translate';
 
 export type ContentPreviewResult =
   | { kind: 'text'; contentType: string; content: string }
@@ -105,7 +106,7 @@ async function parseContentResponse(response: Response): Promise<ContentPreviewR
     if (contentType === 'application/pdf') {
       return { kind: 'pdf', contentType };
     }
-    throw new ApiClientError('NOT_PREVIEWABLE', '该类型不可预览，仅可下载', 415);
+    throw new ApiClientError('NOT_PREVIEWABLE', tr('error.NOT_PREVIEWABLE'), 415);
   }
   if (response.status === 413) {
     let limitBytes = PREVIEW_LIMIT_BYTES;

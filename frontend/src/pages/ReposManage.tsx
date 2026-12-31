@@ -17,6 +17,7 @@ import {
 } from '../api/endpoints';
 import { errorMessage } from '../api/errors';
 import { apiClient } from '../api/instance';
+import { useI18n } from '../i18n/LanguageContext';
 import { useRepos } from '../hooks/useRepos';
 import { useToast } from '../toast/ToastContext';
 import type {
@@ -29,18 +30,12 @@ import type {
 import { formatDateTime } from '../utils/format';
 import styles from '../styles/reposManage.module.css';
 
-const DELIVERY_OUTCOME_LABELS: Record<WebhookDelivery['outcome'], string> = {
-  accepted: '已接收',
-  ignored: '已忽略',
-  unmatched: '未匹配仓库',
-  invalid_signature: '签名无效',
-  invalid_payload: '请求体无效',
-  secret_unconfigured: '密钥未配置',
-};
-
-const DELIVERY_PLATFORM_LABELS: Record<WebhookDelivery['platform'], string> = {
-  github: 'GitHub',
-  gitlab: 'GitLab',
+const DELIVERY_SUMMARY_KEYS: Partial<Record<WebhookDelivery['outcome'], string>> = {
+  secret_unconfigured: 'manage.summary.secret_unconfigured',
+  invalid_signature: 'manage.summary.invalid_signature',
+  invalid_payload: 'manage.summary.invalid_payload',
+  ignored: 'manage.summary.ignored',
+  unmatched: 'manage.summary.unmatched',
 };
 
 export interface ReposManageProps {
@@ -48,6 +43,7 @@ export interface ReposManageProps {
 }
 
 export function ReposManage({ client = apiClient }: ReposManageProps) {
+  const { t, language } = useI18n();
   const { showToast } = useToast();
   const { repos, loading: reposLoading, error: reposError, reload: reloadRepos } = useRepos({
     client,
@@ -122,7 +118,7 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
     try {
       await clearWebhookDeliveries(client);
       setDeliveries([]);
-      showToast('已清空投递历史', 'success');
+      showToast(t('manage.deliveriesCleared'), 'success');
     } catch (err: unknown) {
       setDeliveriesError(errorMessage(err));
     } finally {
@@ -192,7 +188,7 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
 
   async function handleRegisterLocal() {
     if (!localPath.trim()) {
-      setLocalError('请输入本地绝对路径');
+      setLocalError(t('manage.enterAbsPath'));
       return;
     }
     setLocalBusy(true);
@@ -209,7 +205,7 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
 
   async function handleScan() {
     if (!localPath.trim()) {
-      setLocalError('请输入本地绝对路径');
+      setLocalError(t('manage.enterAbsPath'));
       return;
     }
     setLocalBusy(true);
@@ -228,7 +224,7 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
   async function handleSaveCredential(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!token.trim()) {
-      setCredentialsError('请输入访问令牌');
+      setCredentialsError(t('manage.enterToken'));
       return;
     }
     setCredentialBusy(true);
@@ -318,7 +314,7 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
       await navigator.clipboard.writeText(text);
       setCopiedField(field);
     } catch {
-      setWebhookError('复制失败，请手动复制');
+      setWebhookError(t('common.copyFailed'));
     }
   }
 
@@ -353,12 +349,12 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
 
   return (
     <div className={styles.page}>
-      <h1 className={styles.title}>仓库管理</h1>
+      <h1 className={styles.title}>{t('manage.title')}</h1>
 
-      <section className={styles.section} aria-label="本地仓库">
-        <h2 className={styles.sectionTitle}>本地仓库</h2>
+      <section className={styles.section} aria-label={t('manage.local')}>
+        <h2 className={styles.sectionTitle}>{t('manage.local')}</h2>
         <div className={styles.form}>
-          <label htmlFor="local-path">本地路径</label>
+          <label htmlFor="local-path">{t('manage.localPath')}</label>
           <input
             id="local-path"
             type="text"
@@ -367,10 +363,10 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
             onChange={(event) => setLocalPath(event.target.value)}
           />
           <button type="button" disabled={localBusy} onClick={() => void handleRegisterLocal()}>
-            注册本地仓库
+            {t('manage.registerLocal')}
           </button>
           <button type="button" disabled={localBusy} onClick={() => void handleScan()}>
-            扫描父目录
+            {t('manage.scanParent')}
           </button>
         </div>
         {localError ? (
@@ -380,21 +376,21 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
         ) : null}
         {scanResult ? (
           <div className={styles.result} data-testid="scan-result">
-            <p>发现 {scanResult.found.length} 个仓库：</p>
+            <p>{t('manage.foundRepos', { count: scanResult.found.length })}</p>
             <ul>
               {scanResult.found.map((item) => (
                 <li key={item.path}>{item.path}</li>
               ))}
             </ul>
-            <p>已注册 {scanResult.registered.length} 个仓库</p>
+            <p>{t('manage.registeredRepos', { count: scanResult.registered.length })}</p>
           </div>
         ) : null}
       </section>
 
-      <section className={styles.section} aria-label="云端仓库">
-        <h2 className={styles.sectionTitle}>云端仓库</h2>
+      <section className={styles.section} aria-label={t('manage.cloud')}>
+        <h2 className={styles.sectionTitle}>{t('manage.cloud')}</h2>
         <form className={styles.form} onSubmit={(event) => void handleSaveCredential(event)}>
-          <label htmlFor="cloud-platform">平台</label>
+          <label htmlFor="cloud-platform">{t('manage.platform')}</label>
           <select
             id="cloud-platform"
             value={platform}
@@ -408,20 +404,20 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
             <option value="gitlab">GitLab</option>
           </select>
 
-          <label htmlFor="cloud-token">访问令牌（PAT）</label>
+          <label htmlFor="cloud-token">{t('manage.token')}</label>
           <input
             id="cloud-token"
             type="password"
             autoComplete="off"
-            placeholder="输入 Personal Access Token"
+            placeholder={t('manage.tokenPlaceholder')}
             value={token}
             onChange={(event) => setToken(event.target.value)}
           />
           <p className={styles.hint} data-testid="token-hint">
-            仅存本机，永不上传
+            {t('manage.tokenHint')}
           </p>
           <button type="submit" disabled={credentialBusy}>
-            {credentialBusy ? '保存中…' : '保存凭据'}
+            {credentialBusy ? t('common.saving') : t('manage.saveCredential')}
           </button>
         </form>
         {credentialsError ? (
@@ -431,12 +427,12 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
         ) : null}
         {activeCredential ? (
           <p className={styles.result} data-testid="credential-meta">
-            当前凭据：{activeCredential.platform}（{activeCredential.id}）
+            {t('manage.currentCredential', { platform: activeCredential.platform, id: activeCredential.id })}
           </p>
         ) : null}
         {!activeCredential ? (
           <p className={styles.hint} data-testid="cloud-no-credential">
-            尚未添加凭据，请先在上方保存访问令牌。
+            {t('manage.noCredential')}
           </p>
         ) : null}
         <div className={styles.form}>
@@ -445,7 +441,7 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
             disabled={!activeCredential || cloudBusy}
             onClick={() => setCloudVersion((value) => value + 1)}
           >
-            {cloudBusy ? '加载中…' : '列出云端仓库'}
+            {cloudBusy ? t('common.loading') : t('manage.listCloudRepos')}
           </button>
         </div>
         {cloudError ? (
@@ -475,7 +471,7 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
                     </label>
                     {registered ? (
                       <span className={styles.registeredTag} data-testid="cloud-registered">
-                        已注册
+                        {t('manage.registered')}
                       </span>
                     ) : null}
                     <span className={styles.url}>{repo.url}</span>
@@ -488,14 +484,14 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
               disabled={selectedCloudIds.size === 0 || cloudBusy}
               onClick={() => void handleAddCloudRepos()}
             >
-              添加选中仓库
+              {t('manage.addSelected')}
             </button>
           </div>
         ) : null}
 
-        <h3 className={styles.subTitle}>凭据列表</h3>
+        <h3 className={styles.subTitle}>{t('manage.credentialList')}</h3>
         {credentials.length === 0 ? (
-          <p className={styles.hint}>暂无凭据</p>
+          <p className={styles.hint}>{t('manage.noCredentials')}</p>
         ) : (
           <ul className={styles.repoList}>
             {credentials.map((credential) => (
@@ -508,10 +504,10 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
                 <span className={styles.repoType}>{credential.id}</span>
                 <button
                   type="button"
-                  aria-label={`删除凭据 ${credential.platform}`}
+                  aria-label={t('manage.deleteCredentialAria', { platform: credential.platform })}
                   onClick={() => void handleDeleteCredential(credential)}
                 >
-                  删除凭据
+                  {t('common.deleteCredential')}
                 </button>
               </li>
             ))}
@@ -519,8 +515,8 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
         )}
       </section>
 
-      <section className={styles.section} aria-label="Webhook">
-        <h2 className={styles.sectionTitle}>Webhook</h2>
+      <section className={styles.section} aria-label={t('manage.webhook')}>
+        <h2 className={styles.sectionTitle}>{t('manage.webhook')}</h2>
         {webhookError ? (
           <div className={styles.error} role="alert" data-testid="webhook-error">
             {webhookError}
@@ -535,10 +531,10 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
               </code>
               <button
                 type="button"
-                aria-label="复制 GitHub URL"
+                aria-label={t('manage.copyGithubUrl')}
                 onClick={() => void handleCopy('github', webhookConfig.githubUrl)}
               >
-                {copiedField === 'github' ? '已复制' : '复制'}
+                {copiedField === 'github' ? t('common.copied') : t('common.copy')}
               </button>
             </div>
             <div className={styles.webhookRow}>
@@ -548,17 +544,17 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
               </code>
               <button
                 type="button"
-                aria-label="复制 GitLab URL"
+                aria-label={t('manage.copyGitlabUrl')}
                 onClick={() => void handleCopy('gitlab', webhookConfig.gitlabUrl)}
               >
-                {copiedField === 'gitlab' ? '已复制' : '复制'}
+                {copiedField === 'gitlab' ? t('common.copied') : t('common.copy')}
               </button>
             </div>
             <p className={styles.hint} data-testid="webhook-tunnel-hint">
-              {webhookConfig.tunnelHint}
+              {language === 'en' ? t('manage.tunnelHint') : webhookConfig.tunnelHint}
             </p>
 
-            <h3 className={styles.subTitle}>密钥</h3>
+            <h3 className={styles.subTitle}>{t('manage.secret')}</h3>
             {webhookConfig.secretConfigured ? (
               <>
                 <div className={styles.form}>
@@ -567,10 +563,10 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
                     disabled={webhookBusy}
                     onClick={() => void handleRotateWebhookSecret()}
                   >
-                    {webhookBusy ? '轮换中…' : '轮换密钥'}
+                    {webhookBusy ? t('manage.rotating') : t('manage.rotateSecret')}
                   </button>
                   <span className={styles.hint} data-testid="webhook-rotate-hint">
-                    轮换后旧密钥立即失效，需到 GitHub/GitLab 重填
+                    {t('manage.rotateHint')}
                   </span>
                 </div>
               </>
@@ -581,9 +577,9 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
                   disabled={webhookBusy}
                   onClick={() => void handleRotateWebhookSecret()}
                 >
-                  {webhookBusy ? '生成中…' : '生成密钥'}
+                  {webhookBusy ? t('manage.generating') : t('manage.generateSecret')}
                 </button>
-                <span className={styles.hint}>尚未配置密钥</span>
+                <span className={styles.hint}>{t('manage.noSecret')}</span>
               </div>
             )}
             {webhookSecret ? (
@@ -591,23 +587,23 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
                 <code>{webhookSecret}</code>
                 <button
                   type="button"
-                  aria-label="复制密钥"
+                  aria-label={t('manage.copySecret')}
                   onClick={() => void handleCopy('secret', webhookSecret)}
                 >
-                  {copiedField === 'secret' ? '已复制' : '复制'}
+                  {copiedField === 'secret' ? t('common.copied') : t('common.copy')}
                 </button>
                 <p className={styles.hint} data-testid="webhook-secret-once-hint">
-                  密钥仅显示这一次，请立即保存；不落本地存储、不写日志。
+                  {t('manage.secretOnceHint')}
                 </p>
               </div>
             ) : null}
           </>
         ) : !webhookError ? (
-          <p className={styles.hint}>加载中…</p>
+          <p className={styles.hint}>{t('common.loading')}</p>
         ) : null}
 
         <div className={styles.deliverySection} data-testid="webhook-deliveries-section">
-          <h3 className={styles.subTitle}>投递历史</h3>
+          <h3 className={styles.subTitle}>{t('manage.deliveries')}</h3>
           <div className={styles.deliveryActions}>
             <button
               type="button"
@@ -615,7 +611,7 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
               disabled={deliveriesLoading}
               onClick={() => void refreshDeliveries()}
             >
-              {deliveriesLoading ? '加载中…' : '刷新投递历史'}
+              {deliveriesLoading ? t('common.loading') : t('manage.refreshDeliveries')}
             </button>
             <button
               type="button"
@@ -625,7 +621,7 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
               }
               onClick={() => void handleClearDeliveries()}
             >
-              {deliveriesClearing ? '清空中…' : '清空投递历史'}
+              {deliveriesClearing ? t('manage.clearingDeliveries') : t('manage.clearDeliveries')}
             </button>
           </div>
           {deliveriesError ? (
@@ -634,10 +630,10 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
             </div>
           ) : null}
           {deliveriesLoading ? (
-            <p className={styles.hint}>加载中…</p>
+            <p className={styles.hint}>{t('common.loading')}</p>
           ) : (deliveries?.length ?? 0) === 0 ? (
             <p className={styles.hint} data-testid="webhook-deliveries-empty">
-              暂无投递记录
+              {t('manage.deliveriesEmpty')}
             </p>
           ) : (
             <ul className={styles.deliveryList} data-testid="webhook-deliveries">
@@ -650,9 +646,9 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
                 >
                   <span className={styles.deliveryTime}>{formatDateTime(item.receivedAt)}</span>
                   <span className={styles.deliveryPlatform}>
-                    {DELIVERY_PLATFORM_LABELS[item.platform]}
+                    {item.platform === 'github' ? 'GitHub' : 'GitLab'}
                   </span>
-                  <span className={styles.deliveryOutcome}>{DELIVERY_OUTCOME_LABELS[item.outcome]}</span>
+                  <span className={styles.deliveryOutcome}>{t(`manage.outcome.${item.outcome}`)}</span>
                   {item.eventType ? (
                     <span
                       className={styles.deliveryEventType}
@@ -666,7 +662,9 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
                       className={styles.deliverySummary}
                       data-testid={`webhook-delivery-summary-${item.id}`}
                     >
-                      {item.summary}
+                      {language === 'en' && DELIVERY_SUMMARY_KEYS[item.outcome]
+                        ? t(DELIVERY_SUMMARY_KEYS[item.outcome]!)
+                        : item.summary}
                     </span>
                   ) : null}
                   {item.repoId ? (
@@ -675,7 +673,7 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
                       className={styles.deliveryRepoLink}
                       data-testid={`webhook-delivery-repo-${item.id}`}
                     >
-                      查看仓库
+                      {t('common.viewRepo')}
                     </Link>
                   ) : null}
                 </li>
@@ -685,18 +683,18 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
         </div>
       </section>
 
-      <section className={styles.section} aria-label="已注册仓库">
-        <h2 className={styles.sectionTitle}>已注册仓库</h2>
+      <section className={styles.section} aria-label={t('manage.registeredReposSection')}>
+        <h2 className={styles.sectionTitle}>{t('manage.registeredReposSection')}</h2>
         {reposError || actionError ? (
           <div className={styles.error} role="alert">
             {reposError || actionError}
           </div>
         ) : null}
         {reposLoading ? (
-          <p className={styles.hint}>加载中…</p>
+          <p className={styles.hint}>{t('common.loading')}</p>
         ) : (
           <>
-            <h3 className={styles.subTitle}>活跃仓库</h3>
+            <h3 className={styles.subTitle}>{t('manage.activeRepos')}</h3>
             <ul className={styles.repoList}>
               {activeRepos.map((repo) => (
                 <li key={repo.id} className={styles.repoItem} data-testid={`manage-repo-${repo.id}`}>
@@ -704,27 +702,27 @@ export function ReposManage({ client = apiClient }: ReposManageProps) {
                   <span className={styles.repoType}>{repo.type}</span>
                   <button
                     type="button"
-                    aria-label={`删除 ${repo.name}`}
+                    aria-label={t('manage.deleteRepoAria', { name: repo.name })}
                     onClick={() => void handleDeleteRepo(repo.id)}
                   >
-                    删除
+                    {t('common.delete')}
                   </button>
                 </li>
               ))}
-              {activeRepos.length === 0 ? <li className={styles.hint}>暂无活跃仓库</li> : null}
+              {activeRepos.length === 0 ? <li className={styles.hint}>{t('manage.noActiveRepos')}</li> : null}
             </ul>
-            <h3 className={styles.subTitle}>已归档仓库</h3>
+            <h3 className={styles.subTitle}>{t('manage.archivedRepos')}</h3>
             <ul className={styles.repoList}>
               {archivedRepos.map((repo) => (
                 <li key={repo.id} className={styles.repoItem} data-testid={`manage-repo-${repo.id}`}>
                   <span className={styles.repoName}>{repo.name}</span>
                   <span className={styles.repoType}>{repo.type}</span>
                   <span className={styles.archived} data-testid="archived-badge">
-                    已归档
+                    {t('common.archived')}
                   </span>
                 </li>
               ))}
-              {archivedRepos.length === 0 ? <li className={styles.hint}>暂无已归档仓库</li> : null}
+              {archivedRepos.length === 0 ? <li className={styles.hint}>{t('manage.noArchivedRepos')}</li> : null}
             </ul>
           </>
         )}

@@ -10,6 +10,7 @@ import {
 import type { ContentPreviewResult } from '../api/endpoints';
 import { errorMessage } from '../api/errors';
 import { COMMIT_SHA_REGEX } from '../constants';
+import { useI18n } from '../i18n/LanguageContext';
 import { useFilePreview } from '../hooks/useFiles';
 import { highlightCode, languageForFileName } from '../lib/highlight';
 import type { FileEntry } from '../types';
@@ -72,6 +73,7 @@ function PreviewBody({
 }
 
 export function FilePreview({ repoId, client, entry, isGit = false }: FilePreviewProps) {
+  const { t } = useI18n();
   const { preview, loading, error } = useFilePreview(client, repoId, entry);
 
   const [refInput, setRefInput] = useState('');
@@ -96,7 +98,7 @@ export function FilePreview({ repoId, client, entry, isGit = false }: FilePrevie
     const ref = refInput.trim();
     if (!COMMIT_SHA_REGEX.test(ref)) {
       setHistoryResult(null);
-      setHistoryError('commit SHA 必须为 40 位小写十六进制');
+      setHistoryError(t('filePreview.shaInvalid'));
       return;
     }
     setHistoryLoading(true);
@@ -115,10 +117,10 @@ export function FilePreview({ repoId, client, entry, isGit = false }: FilePrevie
   }
 
   if (!entry) {
-    return <div className={styles.placeholder}>请选择左侧文件进行预览</div>;
+    return <div className={styles.placeholder}>{t('filePreview.select')}</div>;
   }
   if (entry.type === 'dir') {
-    return <div className={styles.placeholder}>目录不可预览</div>;
+    return <div className={styles.placeholder}>{t('filePreview.dir')}</div>;
   }
 
   const validRef = COMMIT_SHA_REGEX.test(refInput.trim());
@@ -134,18 +136,18 @@ export function FilePreview({ repoId, client, entry, isGit = false }: FilePrevie
           href={fileDownloadUrl(repoId, entry.path)}
           download={entry.name}
         >
-          下载
+          {t('filePreview.download')}
         </a>
       </header>
 
       {loading ? (
-        <div className={styles.placeholder}>预览加载中…</div>
+        <div className={styles.placeholder}>{t('filePreview.loading')}</div>
       ) : error ? (
         <div className={styles.notice} role="alert">
-          预览失败：{error}
+          {t('filePreview.failed', { error })}
         </div>
       ) : preview === null ? (
-        <div className={styles.placeholder}>暂无预览</div>
+        <div className={styles.placeholder}>{t('filePreview.empty')}</div>
       ) : (
         <PreviewBody
           preview={preview}
@@ -156,24 +158,24 @@ export function FilePreview({ repoId, client, entry, isGit = false }: FilePrevie
       )}
 
       {isGit ? (
-        <section className={styles.history} aria-label="git 历史版本">
-          <h3 className={styles.historyTitle}>历史版本</h3>
+        <section className={styles.history} aria-label={t('filePreview.historySection')}>
+          <h3 className={styles.historyTitle}>{t('filePreview.historyTitle')}</h3>
           <form className={styles.historyForm} onSubmit={(event) => void handleHistorySubmit(event)}>
             <label htmlFor="history-ref">commit SHA</label>
             <input
               id="history-ref"
               type="text"
-              placeholder="40 位 commit SHA"
+              placeholder={t('filePreview.shaPlaceholder')}
               value={refInput}
               onChange={(event) => setRefInput(event.target.value)}
             />
             <button type="submit" disabled={historyLoading}>
-              {historyLoading ? '查询中…' : '查看历史'}
+              {historyLoading ? t('filePreview.querying') : t('filePreview.viewHistory')}
             </button>
           </form>
           {historyError ? (
             <div className={styles.notice} role="alert" data-testid="history-error">
-              历史查询失败：{historyError}
+              {t('filePreview.historyFailed', { error: historyError })}
             </div>
           ) : null}
           {historyResult ? (
@@ -193,7 +195,7 @@ export function FilePreview({ repoId, client, entry, isGit = false }: FilePrevie
               href={historyDownloadUrl(repoId, entry.path, refInput.trim())}
               download={`${entry.name}@${refInput.trim().slice(0, 7)}`}
             >
-              下载历史版本
+              {t('filePreview.downloadHistory')}
             </a>
           ) : null}
         </section>

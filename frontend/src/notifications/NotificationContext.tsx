@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 import { connectEventStream } from '../api/sse';
 import { SSE_URL } from '../constants';
+import { tr } from '../i18n/translate';
 import type { Event } from '../types';
 import { ACTION_LABELS, RUN_STATUS_LABELS } from '../utils/format';
 
@@ -55,6 +56,7 @@ export const NotificationContext = createContext<NotificationContextValue>({
   updatePreferences: NOOP,
 });
 
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -82,7 +84,7 @@ export function parseNotifications(raw: string | null): AppNotification[] {
       id,
       eventId,
       kind: item.kind === 'task' || item.kind === 'cloud' ? item.kind : 'cloud',
-      title: asString(item.title, '通知'),
+      title: asString(item.title, tr('notification.defaultTitle')),
       body: asString(item.body),
       timestamp: asString(item.timestamp, new Date(0).toISOString()),
       repoId: asString(item.repoId),
@@ -149,13 +151,13 @@ function buildNotification(event: Event, prefs: NotificationPreferences): AppNot
     ) {
       body = `#${detail.number} ${detail.title}`;
     } else if (detail.action === 'cloud_push') {
-      body = `${detail.ref} · ${detail.commitCount} 个提交`;
+      body = `${detail.ref} · ${tr('notification.commits', { count: detail.commitCount })}`;
     }
     return {
       id: event.id,
       eventId: event.id,
       kind: 'cloud',
-      title: `云端事件 · ${ACTION_LABELS[event.action]}`,
+      title: tr('notification.cloudTitle', { action: ACTION_LABELS[event.action] }),
       body,
       timestamp: event.timestamp,
       repoId: event.repoId,
@@ -173,8 +175,8 @@ function buildNotification(event: Event, prefs: NotificationPreferences): AppNot
       id: event.id,
       eventId: event.id,
       kind: 'task',
-      title: `任务${RUN_STATUS_LABELS[detail.status]} · ${detail.taskName}`,
-      body: `退出码：${detail.exitCode ?? '—'}`,
+      title: tr('notification.taskTitle', { status: RUN_STATUS_LABELS[detail.status], taskName: detail.taskName }),
+      body: tr('notification.exitCode', { exitCode: detail.exitCode ?? '—' }),
       timestamp: event.timestamp,
       repoId: event.repoId,
       link: '/automation/console',

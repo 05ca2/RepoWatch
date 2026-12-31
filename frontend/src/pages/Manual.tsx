@@ -3,6 +3,8 @@
  * 事实来源：仓库根 README.md（开头 + §1–§9）+ 应用当前 UI；README 更新时请同步本页。
  * 9 个章节 h2 文案逐字定稿（docs/specs/repo-watch-phase-6.1.md §4），锚点使用 ASCII slug。
  */
+import { useI18n } from '../i18n/LanguageContext';
+import { ManualEn } from './ManualEn';
 import styles from '../styles/manual.module.css';
 
 const CLI_COMMANDS: Array<{ command: string; args?: string; description: string }> = [
@@ -74,6 +76,11 @@ const AGENTS: Array<{ id: string; label: string; binary?: string }> = [
 ];
 
 export function Manual() {
+  const { language } = useI18n();
+  return language === 'en' ? <ManualEn /> : <ManualZh />;
+}
+
+function ManualZh() {
   return (
     <section className={styles.page} data-testid="manual-page" aria-label="用户手册">
       <header className={styles.header}>

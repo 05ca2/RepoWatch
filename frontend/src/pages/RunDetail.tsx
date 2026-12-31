@@ -4,6 +4,8 @@ import type { ApiClient } from '../api/client';
 import { cancelTaskRun, getTaskRunDetail } from '../api/endpoints';
 import { errorMessage } from '../api/errors';
 import { apiClient } from '../api/instance';
+import { useI18n } from '../i18n/LanguageContext';
+import { tr } from '../i18n/translate';
 import { useToast } from '../toast/ToastContext';
 import { RUN_STATUS_LABELS, TRIGGER_LABELS, formatDateTime, shortHash } from '../utils/format';
 import styles from '../styles/runDetail.module.css';
@@ -18,14 +20,15 @@ function formatDuration(startedAt: string, finishedAt: string): string {
     Math.round((Date.parse(finishedAt) - Date.parse(startedAt)) / 1000),
   );
   if (seconds < 60) {
-    return `${seconds} 秒`;
+    return tr('run.durationSeconds', { seconds });
   }
   const minutes = Math.floor(seconds / 60);
   const rest = seconds % 60;
-  return `${minutes} 分 ${rest} 秒`;
+  return tr('run.durationMinutes', { minutes, seconds: rest });
 }
 
 export function RunDetail({ client = apiClient }: RunDetailProps) {
+  const { t } = useI18n();
   const { showToast } = useToast();
   const { taskId = '', runId = '' } = useParams();
   const [run, setRun] = useState<Awaited<ReturnType<typeof getTaskRunDetail>> | null>(null);
@@ -80,7 +83,7 @@ export function RunDetail({ client = apiClient }: RunDetailProps) {
     try {
       await cancelTaskRun(client, taskId, runId);
       setReloadTick((value) => value + 1);
-      showToast('已取消运行', 'success');
+      showToast(t('run.toastCancelled'), 'success');
     } catch (err) {
       setActionError(errorMessage(err));
     } finally {
@@ -88,13 +91,13 @@ export function RunDetail({ client = apiClient }: RunDetailProps) {
     }
   }
 
-  const backLink = <Link to="/automation/console">返回总控制台</Link>;
+  const backLink = <Link to="/automation/console">{t('run.back')}</Link>;
 
   return (
     <div className={styles.page} data-testid="run-detail-page">
       <header className={styles.header}>
         <div>
-          <h1 className={styles.title}>运行详情</h1>
+          <h1 className={styles.title}>{t('run.title')}</h1>
           <p className={styles.lead}>{backLink}</p>
         </div>
         {run ? (
@@ -109,7 +112,7 @@ export function RunDetail({ client = apiClient }: RunDetailProps) {
         ) : null}
       </header>
 
-      {loading ? <div className={styles.state}>加载中…</div> : null}
+      {loading ? <div className={styles.state}>{t('common.loading')}</div> : null}
 
       {!loading && loadError ? (
         <div className={styles.error} role="alert" data-testid="run-detail-load-error">
@@ -120,7 +123,7 @@ export function RunDetail({ client = apiClient }: RunDetailProps) {
               data-testid="run-detail-retry"
               onClick={() => setReloadTick((value) => value + 1)}
             >
-              重试
+              {t('common.retry')}
             </button>
           </div>
         </div>
@@ -128,18 +131,18 @@ export function RunDetail({ client = apiClient }: RunDetailProps) {
 
       {!loading && run ? (
         <>
-          <section className={styles.card} aria-label="运行元信息">
+          <section className={styles.card} aria-label={t('run.meta')}>
             <div className={styles.metaGrid} data-testid="run-detail-meta">
-              <span>触发：{TRIGGER_LABELS[run.trigger]}</span>
-              <span>开始：{formatDateTime(run.startedAt)}</span>
-              <span>结束：{run.finishedAt ? formatDateTime(run.finishedAt) : '—'}</span>
+              <span>{t('run.trigger', { trigger: TRIGGER_LABELS[run.trigger] })}</span>
+              <span>{t('run.start', { time: formatDateTime(run.startedAt) })}</span>
+              <span>{t('run.end', { time: run.finishedAt ? formatDateTime(run.finishedAt) : '—' })}</span>
               <span>
-                耗时：{run.finishedAt ? formatDuration(run.startedAt, run.finishedAt) : '—'}
+                {t('run.duration', { duration: run.finishedAt ? formatDuration(run.startedAt, run.finishedAt) : '—' })}
               </span>
-              <span>退出码：{run.exitCode !== null ? run.exitCode : '—'}</span>
-              <span>提交：{run.commitHash ? `${shortHash(run.commitHash)}…` : '—'}</span>
-              <span className={styles.mono}>任务 ID：{run.taskId}</span>
-              <span className={styles.mono}>运行 ID：{run.id}</span>
+              <span>{t('run.exitCode', { code: run.exitCode !== null ? run.exitCode : '—' })}</span>
+              <span>{t('run.commit', { hash: run.commitHash ? `${shortHash(run.commitHash)}…` : '—' })}</span>
+              <span className={styles.mono}>{t('run.taskId', { id: run.taskId })}</span>
+              <span className={styles.mono}>{t('run.runId', { id: run.id })}</span>
             </div>
             {run.error ? (
               <p className={styles.runError} data-testid="run-detail-error">
@@ -155,7 +158,7 @@ export function RunDetail({ client = apiClient }: RunDetailProps) {
                   disabled={cancelling}
                   onClick={() => void handleCancel()}
                 >
-                  {cancelling ? '取消中…' : '取消运行'}
+                  {cancelling ? t('run.cancelling') : t('run.cancel')}
                 </button>
               </div>
             ) : null}
@@ -166,9 +169,9 @@ export function RunDetail({ client = apiClient }: RunDetailProps) {
             ) : null}
           </section>
 
-          <section className={styles.card} aria-label="运行日志">
+          <section className={styles.card} aria-label={t('run.logs')}>
             <div className={styles.logHeader}>
-              <h2 className={styles.sectionTitle}>日志</h2>
+              <h2 className={styles.sectionTitle}>{t('run.logsTitle')}</h2>
               <div className={styles.logActions}>
                 <button
                   type="button"
@@ -176,29 +179,29 @@ export function RunDetail({ client = apiClient }: RunDetailProps) {
                   disabled={run.log === ''}
                   onClick={() => void handleCopy()}
                 >
-                  {copied ? '已复制' : '复制日志'}
+                  {copied ? t('common.copied') : t('run.copyLogs')}
                 </button>
                 <button
                   type="button"
                   data-testid="run-detail-refresh"
                   onClick={() => setReloadTick((value) => value + 1)}
                 >
-                  刷新
+                  {t('run.refresh')}
                 </button>
               </div>
             </div>
             {run.logTruncated ? (
               <p className={styles.truncatedHint} data-testid="run-detail-truncated">
-                日志较长，仅显示末尾 200,000 字符
+                {t('run.truncated')}
               </p>
             ) : null}
             {copyError ? (
               <p className={styles.copyError} data-testid="run-detail-copy-error">
-                复制失败，请手动复制
+                {t('common.copyFailed')}
               </p>
             ) : null}
             <pre className={styles.log} data-testid="run-detail-log">
-              {run.log || '（无日志）'}
+              {run.log || t('common.noLog')}
             </pre>
           </section>
         </>

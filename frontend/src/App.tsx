@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
+import { LanguageProvider } from './i18n/LanguageContext';
 import { SettingsProvider } from './settings/SettingsContext';
 import { ThemeProvider } from './theme/ThemeProvider';
 import { Agents } from './pages/Agents';
@@ -14,9 +15,10 @@ import { Tasks } from './pages/Tasks';
 
 export function AppRoutes() {
   return (
-    <SettingsProvider>
-      <ThemeProvider>
-        <Routes>
+    <LanguageProvider>
+      <SettingsProvider>
+        <ThemeProvider>
+          <Routes>
           <Route element={<Layout />}>
             <Route path="/" element={<Dashboard />} />
             <Route path="/repos" element={<RepoCatalog />} />
@@ -34,9 +36,10 @@ export function AppRoutes() {
             <Route path="/settings" element={<Settings />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
-        </Routes>
-      </ThemeProvider>
-    </SettingsProvider>
+          </Routes>
+        </ThemeProvider>
+      </SettingsProvider>
+    </LanguageProvider>
   );
 }
 

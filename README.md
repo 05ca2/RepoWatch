@@ -1,3 +1,5 @@
+[English](README.en.md) | 简体中文
+
 # Repo Watch（仓库监控平台）v1.0.0
 
 本地 + 云端仓库（GitHub / GitLab）监控平台。记录文件新增 / 修改 / 删除 / 改名、git commit / push / pull / fetch / merge / branch / tag，以及云端 push / PR / Issue 与自动化任务事件；事件以 JSONL 落盘并建 SQLite 索引，由本机常驻服务与 Web 界面（`http://127.0.0.1:6500`）提供实时事件流、文件浏览、云端镜像、Webhook 与定时自动化能力。
@@ -62,8 +64,9 @@ npm run build
   - **Webhook 投递历史**（仓库管理 → Webhook → 投递历史）：展示最近 20 条入站投递结果（平台 / 事件类型 / 结果 / 摘要），共 6 种结果：已接收 / 已忽略 / 未匹配仓库 / 签名无效 / 请求体无效 / 密钥未配置；支持刷新与清空。记录存于 `events.db` 的 `webhook_deliveries` 表（最多保留最新 200 条），仅存结果摘要，**绝不保存请求体、请求头、签名或密钥**。
   - **智能体面板 `/automation/agents`**：实时 PATH 探测白名单 CLI 智能体（只探测不执行、不缓存），展示可执行文件 `binary`、解析路径与已安装状态，`已检测到 X / N` 动态摘要及「刷新检测」。创建 / 编辑任务**仅能选择本机已安装的智能体**，未安装返回 `422 AGENT_NOT_FOUND`。
   - **15 款白名单智能体**（固定顺序）：`pi`、`codebuddy`（CodeBuddy）、`codex`（Codex）、`claude`（Claude）、`opencode`（OpenCode）、`gemini`（Gemini）、`cursor-agent`（Cursor Agent）、`goose`（Goose）、`grok`（Grok）、`qoder`（Qoder）、`aider`（Aider）、`trae`（Trae，可执行文件 `traecli`）、`zcode`（ZCode）、`copilot`（GitHub Copilot）、`kimi`（Kimi Code）。**Qwen Code 已由 Qoder 替换**，不再支持 `qwen`。
-- **用户手册 `/manual`**：站内 9 章使用说明，与本文档同步。
-- **设置中心 `/settings`**：外观与布局（主题 / 强调色 / 时间线密度 / 侧边栏折叠）、通知偏好（浏览器桌面通知 / 云端事件通知 / 任务失败通知与权限状态）、快捷键说明、关于与数据目录；侧边栏在「手册」后提供「设置」入口。
+- **用户手册 `/manual`**：站内 9 章使用说明，与本文档同步；在 `/settings` 切换语言后可阅读完整英文版（与中文版 9 章同锚点）。
+- **设置中心 `/settings`**：外观与布局（主题 / 强调色 / 时间线密度 / 语言切换 **简体中文 / English** / 侧边栏折叠）、通知偏好（浏览器桌面通知 / 云端事件通知 / 任务失败通知与权限状态）、快捷键说明、关于与数据目录；侧边栏在「手册」后提供「设置」入口。语言选择独立持久化（默认简体中文），切换后全站界面、通知与提示即时生效。
+- **双语支持**：站内用户手册 `/manual` 提供中英两版（英文 9 章、同锚点），本文档提供 [English 版 README](README.en.md)；GitHub Release `v1.0.0` 说明亦为中英双语。
 - **命令面板（⌘K / Ctrl+K）**：顶栏搜索按钮或快捷键打开，支持跨仓库 / 自动化任务 / 事件全局搜索（250ms 防抖），以及页面导航、切换主题、折叠 / 展开侧边栏等快捷命令；↑↓ 选择、Enter 执行、Esc 关闭。
 - **Dashboard 活动趋势**：概览页统计卡下方展示近 7 / 30 / 90 天事件趋势柱、活动热力条、事件分类分布（文件 / Git / 云端 / 任务）与活跃仓库 Top 5（纯 CSS 自绘，无图表依赖）。
 - **通知中心与 Toast**：顶栏铃铛显示未读数，监听 SSE 自动生成云端事件与任务失败 / 超时 / 跳过通知（站内列表持久化，可开启浏览器桌面通知、全部已读 / 清空 / 在设置中调整偏好）；任务创建、编辑、运行、归档、取消归档、删除与智能体检测刷新等操作显示成功 Toast 轻提示。
