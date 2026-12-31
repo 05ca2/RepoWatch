@@ -63,6 +63,12 @@
 
 - **权限申请审批**：任何 agent 发起权限申请时，opencode 审阅其是否符合该 agent 的职责边界；合理则通过并授予权限，越权（如 pi 申请改前端、任何 agent 申请改 `scripts/test.sh`）一律拒绝。**（2026-12-27 用户指令）opencode 需实时审批 codex 的权限申请——发现待批弹窗立即处理，不等用户提示。**
 - **阶段停止**：~~完成 Phase 1 后停止~~（已被用户后续指令覆盖）**连续开发直至 Phase 5 结束**，每个 Phase 仍须走完整流水线（spec 过审→开发→codex 3 连 PASS→opencode 测试验收），不得跳过审核直接推进。**（2026-12-25 新指令覆盖）二段开发：Phase 6（Web 颜值+个性化）结束后停止开发，等待用户进一步指令。（2026-12-26 用户确认）Phase 6.1（站内用户手册）纳入本轮开发，Phase 6 完成后执行；Phase 7/8/9 仍待用户指令。（2026-12-26 用户再指令）**「要提交 git，并继续开发」：已 commit（ec10808）；继续按二段计划推进 Phase 7（Webhook）→ Phase 8（手机 App）→ Phase 9（E2E+钥匙串），每阶段仍走完整流水线。（2026-12-26 用户再指令）**取消 Phase 8（手机 App），专注做好电脑端本地端口网站；Phase 9 待用户指令。**
+- **每轮开发结束必须同步更新 Release、README、站内用户手册**（**2026-12-31 用户指令**）：每个 Phase/每轮开发交付时（opencode 阶段验收通过、commit+push 之后），必须：
+  1. 更新 GitHub Release（`gh release edit`/`gh release create`）：同步本轮新功能、端点、变更与验证结论（版本号按 spec/用户约定，不擅自升级；若版本不变则更新现有 Release 说明）；
+  2. 更新 `README.md`：补充/同步本轮用户可见功能、端点、边界说明，保持 `backend/test/readme.test.ts` 必含字符串与既有章节；
+  3. 更新站内用户手册 `frontend/src/pages/Manual.tsx`：保持 9 个 h2 逐字与顺序、锚点、单 h1、无 `<main>` 及 `manual.test.tsx`/e2e 手册断言通过；
+  4. 验收文档 `docs/acceptance-phase-N.md` 中记录 Release 更新结果。
+  该项与「不升版本/不打 tag」不冲突：按当前版本更新 Release 说明；仅当用户明确要求升版本时才新建 tag/Release。
 
 ## 通信方式
 
