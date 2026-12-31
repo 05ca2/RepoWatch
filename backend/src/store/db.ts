@@ -37,6 +37,7 @@ export class AppDatabase {
         id TEXT PRIMARY KEY, name TEXT NOT NULL, repo_id TEXT NOT NULL, agent TEXT NOT NULL,
         prompt TEXT NOT NULL, cron TEXT NOT NULL, template_id TEXT,
         enabled INTEGER NOT NULL DEFAULT 1, archived INTEGER NOT NULL DEFAULT 0,
+        type TEXT NOT NULL DEFAULT 'schedule', watch_pattern TEXT, watch_actions TEXT,
         created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
         next_run_at TEXT
       );
@@ -62,11 +63,23 @@ export class AppDatabase {
         received_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS webhook_deliveries_received ON webhook_deliveries(received_at DESC);
+      -- Phase 16 §3.2: automation settings (key/value JSON).
+      CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `);
     // Phase 10c §3.2: idempotent migration for 10b databases (no archived column).
     const taskColumns = this.db.pragma('table_info(tasks)') as { name: string }[];
     if (!taskColumns.some(column => column.name === 'archived')) {
       this.db.exec('ALTER TABLE tasks ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
+    }
+    // Phase 16 §3.2: watch task columns (existing rows default to 'schedule').
+    if (!taskColumns.some(column => column.name === 'type')) {
+      this.db.exec("ALTER TABLE tasks ADD COLUMN type TEXT NOT NULL DEFAULT 'schedule'");
+    }
+    if (!taskColumns.some(column => column.name === 'watch_pattern')) {
+      this.db.exec('ALTER TABLE tasks ADD COLUMN watch_pattern TEXT');
+    }
+    if (!taskColumns.some(column => column.name === 'watch_actions')) {
+      this.db.exec('ALTER TABLE tasks ADD COLUMN watch_actions TEXT');
     }
   }
 

@@ -13,6 +13,8 @@ export interface TaskSchedulerOptions {
   events: EventStore;
   now?: () => Date;
   tickMs?: number;
+  /** Phase 16 §3.5: gate (e.g. scheduledAutomationEnabled); false → tick no-ops. */
+  enabled?: () => boolean;
 }
 
 /**
@@ -27,6 +29,7 @@ export class TaskScheduler {
   private readonly events: EventStore;
   private readonly now: () => Date;
   private readonly tickMs: number;
+  private readonly enabled: (() => boolean) | undefined;
   private timer?: NodeJS.Timeout;
   private started = false;
   private ticking = false;
@@ -38,6 +41,7 @@ export class TaskScheduler {
     this.events = options.events;
     this.now = options.now ?? (() => new Date());
     this.tickMs = options.tickMs ?? 15_000;
+    this.enabled = options.enabled;
   }
 
   /**
@@ -65,6 +69,7 @@ export class TaskScheduler {
 
   /** One scheduling pass (exposed for tests; also runs on the interval). */
   async tick(): Promise<void> {
+    if (this.enabled && !this.enabled()) return; // gated: no runs/events, nextRunAt untouched
     if (this.ticking) return;
     this.ticking = true;
     try {

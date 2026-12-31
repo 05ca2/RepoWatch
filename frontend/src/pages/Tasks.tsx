@@ -25,6 +25,8 @@ import type {
   TaskAgentInfo,
   TaskRun,
   TaskTemplate,
+  TaskType,
+  WatchAction,
 } from '../types';
 import {
   CRON_PRESETS,
@@ -92,6 +94,10 @@ export function Tasks({ client = apiClient }: TasksProps) {
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState<string | null>(null);
   const [filter, setFilter] = useState<TaskFilter>('all');
+  const [kind, setKind] = useState<TaskType>('schedule');
+  const [formType, setFormType] = useState<TaskType>('schedule');
+  const [watchPattern, setWatchPattern] = useState('');
+  const [watchActions, setWatchActions] = useState<WatchAction[]>(['add', 'modify']);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
@@ -125,18 +131,22 @@ export function Tasks({ client = apiClient }: TasksProps) {
   const selectedTask = tasks.find((task) => task.id === selectedTaskId) ?? null;
   const selectedRuns = selectedTaskId ? runsByTask[selectedTaskId] ?? [] : [];
 
+  const kindTasks = useMemo(
+    () => tasks.filter((task) => (task.type ?? 'schedule') === kind),
+    [tasks, kind],
+  );
   const counts = useMemo(
     () => ({
-      all: tasks.length,
-      active: tasks.filter((task) => taskState(task) === 'active').length,
-      inactive: tasks.filter((task) => taskState(task) === 'inactive').length,
-      archived: tasks.filter((task) => taskState(task) === 'archived').length,
+      all: kindTasks.length,
+      active: kindTasks.filter((task) => taskState(task) === 'active').length,
+      inactive: kindTasks.filter((task) => taskState(task) === 'inactive').length,
+      archived: kindTasks.filter((task) => taskState(task) === 'archived').length,
     }),
-    [tasks],
+    [kindTasks],
   );
   const visibleTasks = useMemo(
-    () => (filter === 'all' ? tasks : tasks.filter((task) => taskState(task) === filter)),
-    [tasks, filter],
+    () => (filter === 'all' ? kindTasks : kindTasks.filter((task) => taskState(task) === filter)),
+    [kindTasks, filter],
   );
 
   const editingAgentMissing = Boolean(
@@ -211,7 +221,7 @@ export function Tasks({ client = apiClient }: TasksProps) {
 
   useEffect(() => {
     const trimmed = cron.trim();
-    if (!formOpen || !trimmed) {
+    if (!formOpen || formType !== 'schedule' || !trimmed) {
       setCronPreview(null);
       setCronError(null);
       return;
@@ -236,7 +246,7 @@ export function Tasks({ client = apiClient }: TasksProps) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [client, cron, formOpen]);
+  }, [client, cron, formOpen, formType]);
 
   function resetForm() {
     setFormOpen(false);
@@ -250,6 +260,9 @@ export function Tasks({ client = apiClient }: TasksProps) {
     setFormError(null);
     setCronPreview(null);
     setCronError(null);
+    setFormType(kind);
+    setWatchPattern('');
+    setWatchActions(['add', 'modify']);
   }
 
   function openCreateForm() {
@@ -262,6 +275,9 @@ export function Tasks({ client = apiClient }: TasksProps) {
     setPrompt('');
     setTemplateId(null);
     setFormError(null);
+    setFormType(kind);
+    setWatchPattern('');
+    setWatchActions(['add', 'modify']);
   }
 
   function openEditForm(task: Task) {
@@ -273,7 +289,16 @@ export function Tasks({ client = apiClient }: TasksProps) {
     setCron(task.cron);
     setPrompt(task.prompt);
     setTemplateId(task.templateId);
+    setFormType(task.type ?? 'schedule');
+    setWatchPattern(task.watchPattern ?? '');
+    setWatchActions(task.watchActions ?? ['add', 'modify']);
     setFormError(null);
+  }
+
+  function toggleWatchAction(action: WatchAction) {
+    setWatchActions((prev) =>
+      prev.includes(action) ? prev.filter((item) => item !== action) : [...prev, action],
+    );
   }
 
   function handleTemplateChange(value: string) {
@@ -294,7 +319,12 @@ export function Tasks({ client = apiClient }: TasksProps) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!agent || submitting || cronError || !cronPreview || cronPreview.cron !== cron.trim()) {
+    const isWatch = formType === 'watch';
+    if (isWatch) {
+      if (!watchPattern.trim() || watchActions.length === 0 || submitting || !agent) {
+        return;
+      }
+    } else if (!agent || submitting || cronError || !cronPreview || cronPreview.cron !== cron.trim()) {
       return;
     }
     if (!editingTask && agentInfoById[agent]?.available !== true) {
@@ -305,14 +335,35 @@ export function Tasks({ client = apiClient }: TasksProps) {
     setSubmitting(true);
     try {
       if (editingTask) {
-        const updated = await updateTask(client, editingTask.id, {
-          name: name.trim(),
-          agent,
-          cron: cron.trim(),
-          prompt,
-        });
+        const updated = isWatch
+          ? await updateTask(client, editingTask.id, {
+              name: name.trim(),
+              agent,
+              prompt,
+              watchPattern: watchPattern.trim(),
+              watchActions,
+            })
+          : await updateTask(client, editingTask.id, {
+              name: name.trim(),
+              agent,
+              cron: cron.trim(),
+              prompt,
+            });
         setTasks((prev) => prev.map((task) => (task.id === updated.id ? updated : task)));
         showToast(t('tasks.toastSaved', { name: updated.name }), 'success');
+      } else if (isWatch) {
+        const created = await createTask(client, {
+          type: 'watch',
+          name: name.trim(),
+          repoId,
+          agent,
+          prompt,
+          watchPattern: watchPattern.trim(),
+          watchActions,
+        });
+        setTasks((prev) => [...prev, created]);
+        setRunsByTask((prev) => ({ ...prev, [created.id]: [] }));
+        showToast(t('tasks.toastCreated', { name: created.name }), 'success');
       } else {
         const created = await createTask(client, {
           name: name.trim(),
@@ -411,16 +462,16 @@ export function Tasks({ client = apiClient }: TasksProps) {
     }
   }
 
+  const isWatchForm = formOpen && formType === 'watch';
+  const watchInvalid = !watchPattern.trim() || watchActions.length === 0;
   const cronReady = Boolean(
-    formOpen && cron.trim() && !cronError && cronPreview && cronPreview.cron === cron.trim(),
+    formOpen && formType === 'schedule' && cron.trim() && !cronError && cronPreview && cronPreview.cron === cron.trim(),
   );
   const noAvailableAgents =
     formOpen && !loading && availableAgents.length === 0 && !editingAgentMissing;
-  const submitDisabled =
-    submitting ||
-    !cronReady ||
-    !agent ||
-    (noAvailableAgents && !editingTask);
+  const submitDisabled = isWatchForm
+    ? submitting || !agent || watchInvalid || (noAvailableAgents && !editingTask)
+    : submitting || !cronReady || !agent || (noAvailableAgents && !editingTask);
 
   return (
     <div className={styles.page} data-testid="tasks-page">
@@ -447,6 +498,27 @@ export function Tasks({ client = apiClient }: TasksProps) {
           <span>{t('tasks.statArchived')}</span>
           <strong>{counts.archived}</strong>
         </div>
+      </div>
+
+      <div className={styles.kindTabs} role="group" aria-label={t('tasks.kindTabs')}>
+        <button
+          type="button"
+          data-testid="task-kind-schedule"
+          aria-pressed={kind === 'schedule'}
+          className={kind === 'schedule' ? styles.filterActive : styles.filter}
+          onClick={() => setKind('schedule')}
+        >
+          {t('tasks.kindSchedule')}
+        </button>
+        <button
+          type="button"
+          data-testid="task-kind-watch"
+          aria-pressed={kind === 'watch'}
+          className={kind === 'watch' ? styles.filterActive : styles.filter}
+          onClick={() => setKind('watch')}
+        >
+          {t('tasks.kindWatch')}
+        </button>
       </div>
 
       {pageError ? (
@@ -504,6 +576,19 @@ export function Tasks({ client = apiClient }: TasksProps) {
               </select>
             </div>
             <div className={styles.field}>
+              <label htmlFor="task-type">{t('tasks.type')}</label>
+              <select
+                id="task-type"
+                value={formType}
+                onChange={(event) => setFormType(event.target.value as TaskType)}
+              >
+                <option value="schedule">{t('tasks.kindSchedule')}</option>
+                <option value="watch">{t('tasks.kindWatch')}</option>
+              </select>
+            </div>
+            {formType === 'schedule' ? (
+              <>
+            <div className={styles.field}>
               <label htmlFor="task-template">{t('tasks.template')}</label>
               <select
                 id="task-template"
@@ -540,16 +625,52 @@ export function Tasks({ client = apiClient }: TasksProps) {
                 ))}
               </div>
             </div>
+              </>
+            ) : (
+              <>
+                <div className={styles.field}>
+                  <label htmlFor="watch-pattern">{t('tasks.watchPattern')}</label>
+                  <input
+                    id="watch-pattern"
+                    data-testid="watch-pattern-input"
+                    value={watchPattern}
+                    maxLength={200}
+                    placeholder={t('tasks.watchPatternPlaceholder')}
+                    onChange={(event) => setWatchPattern(event.target.value)}
+                  />
+                </div>
+                <div className={styles.field}>
+                  <span>{t('tasks.watchActions')}</span>
+                  <div className={styles.watchActions}>
+                    {(['add', 'modify', 'rename'] as WatchAction[]).map((action) => (
+                      <label key={action} className={styles.checkbox}>
+                        <input
+                          type="checkbox"
+                          data-testid={`watch-action-${action}`}
+                          checked={watchActions.includes(action)}
+                          onChange={() => toggleWatchAction(action)}
+                        />
+                        {t(`action.${action}`)}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
             <div className={styles.field}>
               <label htmlFor="task-prompt">{t('tasks.prompt')}</label>
               <textarea
                 id="task-prompt"
                 value={prompt}
                 rows={6}
-                placeholder={t('tasks.promptPlaceholder')}
+                data-testid={formType === 'watch' ? 'watch-prompt-input' : undefined}
+                placeholder={formType === 'watch' ? t('tasks.watchPlaceholderHint') : t('tasks.promptPlaceholder')}
                 onChange={(event) => setPrompt(event.target.value)}
                 required
               />
+              {formType === 'watch' ? (
+                <p className={styles.hint}>{t('tasks.watchPlaceholderHint')}</p>
+              ) : null}
             </div>
 
             {noAvailableAgents ? (
@@ -567,7 +688,12 @@ export function Tasks({ client = apiClient }: TasksProps) {
                 {cronError}
               </p>
             ) : null}
-            {cronPreview && cronPreview.cron === cron.trim() ? (
+            {isWatchForm && watchInvalid ? (
+              <p className={styles.error} role="alert" data-testid="watch-pattern-error">
+                {t('tasks.watchPatternError')}
+              </p>
+            ) : null}
+            {formType === 'schedule' && cronPreview && cronPreview.cron === cron.trim() ? (
               <div className={styles.cronPreview} data-testid="cron-preview">
                 <span className={styles.cronPreviewTitle}>{t('tasks.cronPreview')}</span>
                 {cronPreview.next.length === 0 ? (
@@ -649,16 +775,32 @@ export function Tasks({ client = apiClient }: TasksProps) {
                   <div className={styles.taskMeta}>
                     <span>{t('tasks.targetRepo', { name: repoNames[task.repoId] ?? task.repoId })}</span>
                     <span>{t('tasks.agentInfo', { name: agentInfoById[task.agent]?.label ?? task.agent })}</span>
-                    <span title={task.cron}>{t('tasks.schedule', { cron: describeCron(task.cron) })}</span>
+                    {(task.type ?? 'schedule') === 'schedule' ? (
+                      <span title={task.cron}>{t('tasks.schedule', { cron: describeCron(task.cron) })}</span>
+                    ) : (
+                      <>
+                        <span className={styles.watchBadge}>{t('tasks.watchTypeBadge')}</span>
+                        <span>{t('tasks.match', { pattern: task.watchPattern ?? '' })}</span>
+                        <span>
+                          {t('tasks.watchActionsLabel', {
+                            actions: (task.watchActions ?? ['add', 'modify'])
+                              .map((action) => t(`action.${action}`))
+                              .join(' / '),
+                          })}
+                        </span>
+                      </>
+                    )}
                     <span data-testid={`task-next-run-${task.id}`}>
                       {t('tasks.nextRun')}
-                      {state === 'archived'
-                        ? t('common.archived')
-                        : task.nextRunAt
-                          ? formatDateTime(task.nextRunAt)
-                          : task.enabled
-                            ? t('common.none')
-                            : t('tasks.disabled')}
+                      {(task.type ?? 'schedule') === 'watch'
+                        ? t('tasks.nextRunRealtime')
+                        : state === 'archived'
+                          ? t('common.archived')
+                          : task.nextRunAt
+                            ? formatDateTime(task.nextRunAt)
+                            : task.enabled
+                              ? t('common.none')
+                              : t('tasks.disabled')}
                     </span>
                     <span className={styles.lastRun} data-testid={`task-last-run-${task.id}`}>
                       {t('tasks.lastStatus', { status: lastStatus ? RUN_STATUS_LABELS[lastStatus] : t('tasks.noRunsYet') })}

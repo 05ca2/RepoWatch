@@ -1,4 +1,5 @@
 import { Outlet } from 'react-router-dom';
+import { AutomationSettingsProvider } from '../automation/AutomationContext';
 import { NotificationProvider } from '../notifications/NotificationContext';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ToastProvider } from '../toast/ToastContext';
@@ -10,7 +11,8 @@ import styles from '../styles/layout.module.css';
 
 export function Layout() {
   return (
-    <ToastProvider>
+    <AutomationSettingsProvider>
+      <ToastProvider>
       <NotificationProvider>
         <div className={styles.shell}>
           <Sidebar />
@@ -29,6 +31,7 @@ export function Layout() {
           <StarPrompt />
         </div>
       </NotificationProvider>
-    </ToastProvider>
+      </ToastProvider>
+    </AutomationSettingsProvider>
   );
 }

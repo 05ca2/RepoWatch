@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SearchResponseSchema, OverviewStatsSchema, WebhookDeliverySchema, WebhookDeliveryListSchema } from '../src/api';
 import { EventSchema } from '../src/event';
 import { RepositorySchema } from '../src/repository';
-import { TaskSchema, TaskRunDetailSchema, CancelRunResponseSchema } from '../src/task';
+import { TaskSchema, TaskRunDetailSchema, CancelRunResponseSchema, TaskRunTriggerSchema, TaskTypeSchema, WatchActionSchema, CreateTaskBodySchema, UpdateTaskBodySchema, AutomationSettingsSchema, UpdateAutomationSettingsBodySchema, SYNC_INTERVAL_OPTIONS, DEFAULT_AUTOMATION_SETTINGS } from '../src/task';
 
 const REPO = {
   id: '5e2a0a15-1b2c-4c3d-8d4e-5f6a7b8c9d0e',
@@ -149,5 +149,67 @@ describe('Phase 13 §3.1 WebhookDelivery schemas', () => {
     expect(() => WebhookDeliveryListSchema.parse({ items: [DELIVERY], total: -1 })).toThrow();
     expect(() => WebhookDeliveryListSchema.parse({ items: 'nope', total: 0 })).toThrow();
     expect(() => WebhookDeliveryListSchema.parse({ total: 0 })).toThrow();
+  });
+});
+describe('Phase 16 §3.1 TaskType / WatchAction / Task extensions', () => {
+  const WATCH_TASK = {
+    id: 'aa1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
+    name: '会议纪要',
+    repoId: '5e2a0a15-1b2c-4c3d-8d4e-5f6a7b8c9d0e',
+    agent: 'pi' as const,
+    prompt: '整理 {{file}}',
+    cron: '',
+    templateId: null,
+    enabled: true,
+    archived: false,
+    type: 'watch' as const,
+    watchPattern: 'meetings/**/*.md',
+    watchActions: ['add', 'modify'],
+    createdAt: '2026-12-31T00:00:00.000Z',
+    updatedAt: '2026-12-31T00:00:00.000Z',
+    nextRunAt: null,
+  };
+  it('TaskSchema parses watch tasks with type/watchPattern/watchActions and schedule tasks without them', () => {
+    expect(() => TaskSchema.parse(WATCH_TASK)).not.toThrow();
+    expect(() => TaskSchema.parse({ ...WATCH_TASK, type: undefined, watchPattern: undefined, watchActions: undefined, cron: '0 8 * * *' })).not.toThrow();
+    expect(() => TaskSchema.parse({ ...WATCH_TASK, watchActions: ['explode'] })).toThrow();
+    expect(() => TaskSchema.parse({ ...WATCH_TASK, watchActions: [] })).toThrow();
+    expect(() => TaskSchema.parse({ ...WATCH_TASK, watchPattern: 'x'.repeat(201) })).toThrow();
+    expect(() => TaskSchema.parse({ ...WATCH_TASK, type: 'realtime' })).toThrow();
+    expect(TaskRunTriggerSchema.parse('watch')).toBe('watch');
+  });
+  it('CreateTaskBodySchema: schedule requires cron; watch requires watchPattern; watch valid passes', () => {
+    expect(() => CreateTaskBodySchema.parse({ name: 'x', repoId: WATCH_TASK.repoId, agent: 'pi', prompt: 'p', cron: '0 8 * * *' })).not.toThrow();
+    expect(() => CreateTaskBodySchema.parse({ name: 'x', repoId: WATCH_TASK.repoId, agent: 'pi', prompt: 'p' })).toThrow(); // schedule, no cron
+    expect(() => CreateTaskBodySchema.parse({ name: 'x', repoId: WATCH_TASK.repoId, agent: 'pi', prompt: 'p', cron: '   ' })).toThrow();
+    expect(() => CreateTaskBodySchema.parse({ name: 'x', repoId: WATCH_TASK.repoId, agent: 'pi', prompt: 'p', type: 'watch' })).toThrow(); // no pattern
+    expect(() => CreateTaskBodySchema.parse({ name: 'x', repoId: WATCH_TASK.repoId, agent: 'pi', prompt: 'p', type: 'watch', watchPattern: 'a/*.md' })).not.toThrow();
+    expect(() => CreateTaskBodySchema.parse({ name: 'x', repoId: WATCH_TASK.repoId, agent: 'pi', prompt: 'p', type: 'watch', watchPattern: 'a/*.md', watchActions: ['add', 'modify', 'rename'] })).not.toThrow();
+    expect(() => CreateTaskBodySchema.parse({ name: 'x', repoId: WATCH_TASK.repoId, agent: 'pi', prompt: 'p', type: 'watch', watchPattern: 'a/*.md', watchActions: [] })).toThrow();
+  });
+  it('UpdateTaskBodySchema accepts watchPattern/watchActions; still requires at least one field', () => {
+    expect(() => UpdateTaskBodySchema.parse({ watchPattern: 'a/*.md' })).not.toThrow();
+    expect(() => UpdateTaskBodySchema.parse({ watchActions: ['rename'] })).not.toThrow();
+    expect(() => UpdateTaskBodySchema.parse({})).toThrow();
+  });
+});
+
+describe('Phase 16 §3.1 AutomationSettings schemas', () => {
+  it('AutomationSettings parses valid values and rejects unknown intervals/booleans', () => {
+    expect(() => AutomationSettingsSchema.parse({ realtimeAutomationEnabled: true, scheduledAutomationEnabled: false, syncIntervalMs: 180_000 })).not.toThrow();
+    for (const interval of [60_000, 180_000, 300_000, 600_000]) {
+      expect(() => AutomationSettingsSchema.parse({ realtimeAutomationEnabled: true, scheduledAutomationEnabled: true, syncIntervalMs: interval })).not.toThrow();
+    }
+    expect(() => AutomationSettingsSchema.parse({ realtimeAutomationEnabled: true, scheduledAutomationEnabled: true, syncIntervalMs: 120_000 })).toThrow();
+    expect(() => AutomationSettingsSchema.parse({ realtimeAutomationEnabled: 'yes', scheduledAutomationEnabled: true, syncIntervalMs: 180_000 })).toThrow();
+    expect(DEFAULT_AUTOMATION_SETTINGS).toEqual({ realtimeAutomationEnabled: true, scheduledAutomationEnabled: true, syncIntervalMs: 180_000 });
+    expect(SYNC_INTERVAL_OPTIONS).toEqual([60_000, 180_000, 300_000, 600_000]);
+  });
+  it('UpdateAutomationSettingsBodySchema: at least one field, valid interval subset only', () => {
+    expect(() => UpdateAutomationSettingsBodySchema.parse({ syncIntervalMs: 60_000 })).not.toThrow();
+    expect(() => UpdateAutomationSettingsBodySchema.parse({ realtimeAutomationEnabled: false })).not.toThrow();
+    expect(() => UpdateAutomationSettingsBodySchema.parse({})).toThrow();
+    expect(() => UpdateAutomationSettingsBodySchema.parse({ syncIntervalMs: 12345 })).toThrow();
+    expect(() => UpdateAutomationSettingsBodySchema.parse({ syncIntervalMs: 180_000, scheduledAutomationEnabled: true })).not.toThrow();
   });
 });

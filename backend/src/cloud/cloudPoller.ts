@@ -10,6 +10,8 @@ import type { AppDatabase } from '../store/db';
 export interface CloudState { lastEventId: string | null; etag: string | null; lastPollAt: string | null; backoffUntil: string | null; backoffAttempt: number; }
 export interface CloudPollerOptions {
   intervalMs?: number;
+  /** Phase 16 §3.5: dynamic interval (daemon passes the settings-backed getter). */
+  getIntervalMs?: () => number;
   backoff?: { baseMs: number; maxMs: number; lowRemaining: number };
   /** Observability hook: daemon maps this to lastSyncedAt and watcherState. */
   onResult?: (result: { ok: boolean; status: number | null }) => void;
@@ -120,10 +122,12 @@ export class CloudPoller {
   private stopped = false;
   private lastError: { status: number } | null = null;
   private readonly intervalMs: number;
+  private readonly getIntervalMs?: () => number;
   private readonly backoff = DEFAULT_BACKOFF;
   private readonly onResult?: (result: { ok: boolean; status: number | null }) => void;
   constructor(private readonly repository: { id: string; type: 'github' | 'gitlab'; remoteUrl?: string; cloudId?: string }, private readonly token: () => Promise<string | null>, private readonly store: EventStore, private readonly database: AppDatabase, private readonly transport: FetchLike, options: CloudPollerOptions = {}) {
-    this.intervalMs = options.intervalMs ?? 5 * 60_000;
+    this.intervalMs = options.intervalMs ?? 180_000; // Phase 16: default 3 minutes
+    this.getIntervalMs = options.getIntervalMs;
     this.backoff = { ...DEFAULT_BACKOFF, ...options.backoff };
     this.onResult = options.onResult;
   }
@@ -147,7 +151,7 @@ export class CloudPoller {
     if (this.stopped) return;
     const state = this.state();
     const until = state.backoffUntil ? Date.parse(state.backoffUntil) : 0;
-    const delay = Math.max(this.intervalMs, until - this.transport.now());
+    const delay = Math.max(this.getIntervalMs?.() ?? this.intervalMs, until - this.transport.now());
     this.timer = setTimeout(() => { void this.poll().then(() => this.schedule(), () => this.schedule()); }, delay);
     this.timer.unref?.();
   }
@@ -224,5 +228,12 @@ export class CloudPoller {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
     while (this.running) await new Promise(resolve => setTimeout(resolve, 10));
+  }
+
+  /** Phase 16 §3.5: re-arm the timer with the current interval (no immediate poll). */
+  reschedule(): void {
+    if (this.stopped) return;
+    if (this.timer) clearTimeout(this.timer);
+    this.schedule();
   }
 }

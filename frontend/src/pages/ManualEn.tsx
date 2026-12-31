@@ -239,7 +239,7 @@ export function ManualEn() {
             remote-tracking reflog <code>update by push</code>, merge-base alignment and checkpoint dedupe.
           </li>
           <li>
-            <strong>Cloud polling (5min)</strong>: GitHub / GitLab PAT, ETag + event id checkpoint dedupe,
+            <strong>Cloud polling (3min by default, adjustable to 1min / 3min / 5min / 10min)</strong>: GitHub / GitLab PAT, ETag + event id checkpoint dedupe,
             exponential backoff on rate limits (1min → 30min).
           </li>
           <li>
@@ -291,6 +291,26 @@ export function ManualEn() {
             <code>CANCELLED_BY_USER</code>; running the task again immediately is allowed afterwards.
           </li>
           <li>
+            <strong>Realtime Watch Automation (watch)</strong>: listed alongside scheduled automations via
+            the "Scheduled Automation / Realtime Watch Automation" tabs on the Console. Combines a repository
+            + file glob match pattern (<code>watchPattern</code>, e.g. <code>meetings/**/*.md</code>) +
+            trigger actions (<code>watchActions</code>: <code>add</code> / <code>modify</code> /{' '}
+            <code>rename</code>, default <code>add</code> + <code>modify</code>) + agent + Prompt; when a
+            matching file event arrives, an agent run starts automatically (e.g. a meeting transcript dropped
+            into the repo is turned into meeting minutes). Prompts support <code>{'{{file}}'}</code>,{' '}
+            <code>{'{{fileName}}'}</code>, <code>{'{{repo}}'}</code> and <code>{'{{date}}'}</code>;
+            run trigger is <code>watch</code>. Reuses run details, logs, cancellation, notifications and
+            auto-commit, with a 30-second cooldown per task and file path. Controlled by the sidebar
+            "Realtime Watch Automation" switch.
+          </li>
+          <li>
+            <strong>Sidebar automation switches &amp; distribution</strong>: the lower half of the sidebar
+            provides "Realtime Watch Automation" and "Scheduled Automation" switches (
+            <code>realtimeAutomationEnabled</code> / <code>scheduledAutomationEnabled</code>) plus a
+            distribution slider (15%–60%, default 35%, persisted in{' '}
+            <code>repo-watch-sidebar-automation</code>); collapsed mode keeps compact switches.
+          </li>
+          <li>
             <strong>Agents Panel <code>/automation/agents</code></strong>: real-time PATH detection of 15
             whitelisted CLI agents (detection only, no execution, no caching), showing binary, resolved path
             and status, a "Refresh detection" button and <code>X / N detected</code> summary; creating /
@@ -331,7 +351,10 @@ export function ManualEn() {
             <strong>Settings <code>/settings</code></strong>: appearance &amp; layout (theme / accent color /
             timeline density / sidebar collapsed / <strong>Language</strong>: Chinese or English),
             notification preferences (browser desktop notifications / cloud events / task failures and
-            permission state), shortcut reference, and about / data directory info; successful key actions
+            permission state), shortcut reference, Sync section (sync interval 1 / 3 / 5 / 10 minutes,
+            default 3 minutes; cloud polling defaults to 3 minutes while local fs watching and git polling
+            30s are unaffected, via <code>GET/PATCH /api/automation/settings</code>), and about / data
+            directory info; successful key actions
             also show Toast confirmations. Language selection is persisted under its own key and applies
             immediately across the entire app.
           </li>

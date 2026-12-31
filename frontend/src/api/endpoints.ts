@@ -1,7 +1,9 @@
 import { PREVIEW_LIMIT_BYTES } from '../constants';
 import type {
   ApiErrorBody,
+  AutomationSettings,
   CancelRunResponse,
+  UpdateAutomationSettingsBody,
   CloudCredentialMeta,
   CloudRepo,
   Event,
@@ -313,6 +315,21 @@ export function getTemplates(client: ApiClient): Promise<TaskTemplate[]> {
 
 export function getAgents(client: ApiClient): Promise<TaskAgentInfo[]> {
   return client.request<TaskAgentInfo[]>('/api/tasks/agents');
+}
+
+export function getAutomationSettings(client: ApiClient): Promise<AutomationSettings> {
+  return client.request<AutomationSettings>('/api/automation/settings');
+}
+
+export function updateAutomationSettings(
+  client: ApiClient,
+  body: UpdateAutomationSettingsBody,
+): Promise<AutomationSettings> {
+  return client.request<AutomationSettings>('/api/automation/settings', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    body: JSON.stringify(body),
+  });
 }
 
 export function previewCron(

@@ -65,7 +65,7 @@ export const RUN_STATUS_LABELS: Record<TaskRunStatus, string> = localizedRecord(
 );
 
 export const TRIGGER_LABELS: Record<TaskRunTrigger, string> = localizedRecord(
-  ['schedule', 'manual'] as const,
+  ['schedule', 'manual', 'watch'] as const,
   'trigger',
 );
 

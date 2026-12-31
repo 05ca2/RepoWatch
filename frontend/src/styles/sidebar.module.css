@@ -48,6 +48,8 @@
   flex-direction: column;
   gap: 4px;
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   width: 100%;
 }
 
@@ -153,4 +155,85 @@
   background: var(--bg-hover);
   border-color: transparent;
   color: var(--text);
+}
+
+.automationPanel {
+  flex: 0 0 var(--sidebar-automation-ratio, 35%);
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-2);
+  border-top: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  font-size: 13px;
+}
+
+.collapsed .automationPanel {
+  flex: 0 0 auto;
+  align-items: center;
+  padding: var(--space-2);
+}
+
+.automationTitle {
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.automationSwitchRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text);
+}
+
+.automationSwitch {
+  width: 30px;
+  height: 17px;
+  flex-shrink: 0;
+  position: relative;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.automationSwitch.switchOn {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.switchDot {
+  display: block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition: transform 0.15s ease;
+}
+
+.switchOn .switchDot {
+  transform: translateX(13px);
+  background: var(--bg-elevated);
+}
+
+.distributionRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: var(--space-1);
+}
+
+.distributionHeader {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-muted);
+}
+
+.distributionRow input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent);
 }

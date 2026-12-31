@@ -254,7 +254,7 @@ function ManualZh() {
             去重。
           </li>
           <li>
-            <strong>云端轮询（5min）</strong>：GitHub / GitLab PAT，ETag + 事件 id checkpoint
+            <strong>云端轮询（默认 3min，可调 1 / 3 / 5 / 10 分钟）</strong>：GitHub / GitLab PAT，ETag + 事件 id checkpoint
             去重，限流指数退避（1min → 30min）。
           </li>
           <li>
@@ -300,6 +300,21 @@ function ManualZh() {
             记为失败（<code>CANCELLED_BY_USER</code>）并允许立即再次运行。
           </li>
           <li>
+            <strong>实时监测自动化（watch）</strong>：与定时自动化并列，在总控制台通过「定时自动化 /
+            实时监测自动化」页签管理。按仓库 + 文件 glob 匹配模式（<code>watchPattern</code>，如{' '}
+            <code>meetings/**/*.md</code>）+ 触发动作（<code>watchActions</code>：<code>add</code> /{' '}
+            <code>modify</code> / <code>rename</code>，默认 <code>add</code> + <code>modify</code>）+ 智能体 +
+            Prompt，在匹配文件事件到达时自动运行（例：仓库放入会议转写文件 → 自动整理成会议纪要）。
+            Prompt 支持 <code>{'{{file}}'}</code> / <code>{'{{fileName}}'}</code> / <code>{'{{repo}}'}</code> /{' '}
+            <code>{'{{date}}'}</code> 占位符；运行记录触发方式为 <code>watch</code>（实时监测），复用运行详情、
+            日志、取消运行、通知与自动 commit，同文件 30 秒冷却去重。全局开关由侧边栏「实时监测自动化」控制。
+          </li>
+          <li>
+            <strong>侧边栏自动化开关与分布</strong>：侧边栏下半部分提供「实时监测自动化」与「定时自动化」两个
+            开关（<code>realtimeAutomationEnabled</code> / <code>scheduledAutomationEnabled</code>）以及分布滑块
+            （15%–60%，默认 35%，持久化于 <code>repo-watch-sidebar-automation</code>）；折叠态保留紧凑开关。
+          </li>
+          <li>
             <strong>智能体面板 <code>/automation/agents</code></strong>：实时检测本机 PATH 中的 15
             款白名单 CLI 智能体（只探测不执行、不缓存），展示可执行文件、解析路径与状态，提供「刷新检测」
             与 <code>已检测到 X / N</code> 摘要；创建 / 编辑任务仅能选择已安装智能体，未安装返回{' '}
@@ -334,7 +349,8 @@ function ManualZh() {
           <li>
             <strong>设置中心 <code>/settings</code></strong>：外观与布局（主题 / 强调色 / 时间线密度 /
             侧边栏折叠）、通知偏好（浏览器桌面通知 / 云端事件通知 / 任务失败通知与权限状态）、
-            快捷键说明与关于 / 数据目录信息；关键操作另有 Toast 轻提示。
+            快捷键说明、同步区块（同步间隔 1 / 3 / 5 / 10 分钟，默认 3 分钟，云端轮询默认 3 分钟；本地 fs 实时监听与 git 轮询 30s 不受影响，对应{' '}
+            <code>GET/PATCH /api/automation/settings</code>）与关于 / 数据目录信息；关键操作另有 Toast 轻提示。
           </li>
           <li>
             <strong>Webhook</strong>：在「仓库管理 → Webhook」查看 GitHub（

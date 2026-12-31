@@ -8,6 +8,8 @@ import { Registry } from './registry';
 import { RepositoryWatcher } from './watch/watcher';
 import { GitPoller } from './git/gitPoller';
 import { createServer, listenServer } from './http/server';
+import { AutomationSettingsStore } from './store/settingsStore';
+import { TaskWatchEngine } from './tasks/watchEngine';
 import type { FastifyInstance } from 'fastify';
 import { CloudPoller, type CloudPollerOptions } from './cloud/cloudPoller';
 import { CredentialStore } from './services/credentials';
@@ -60,6 +62,12 @@ export class MonitoringService {
   tokens: TokenStore;
   transport?: FetchLike;
   cloudPollerOptions?: CloudPollerOptions;
+  /** Phase 16 §3.5: persisted automation settings (toggles + sync interval). */
+  private _automationSettings?: AutomationSettingsStore;
+  get automationSettings(): AutomationSettingsStore {
+    this._automationSettings ??= new AutomationSettingsStore(this.database);
+    return this._automationSettings;
+  }
   private _tokenStoreOverride?: TokenStore;
   /** Test seam: inject the keychain used by start() migration. */
   migrationKeychainOverride?: KeychainTokenStore;
@@ -143,14 +151,22 @@ export class MonitoringService {
         { id: repository.id, type: platform, remoteUrl: repository.remoteUrl, cloudId: repository.cloudId },
         () => this.credentials.getTokenForPlatform(platform),
         this.store, this.database, this.transport ?? { fetch: globalThis.fetch, now: () => Date.now() },
-        { ...this.cloudPollerOptions, onResult: result => {
+        {
+          // Phase 16 §3.5: default pollers follow the settings-backed interval
+          // (3 min); tests injecting intervalMs/getIntervalMs keep their behavior.
+          ...this.cloudPollerOptions,
+          ...((this.cloudPollerOptions?.intervalMs === undefined && this.cloudPollerOptions?.getIntervalMs === undefined)
+            ? { getIntervalMs: () => this.automationSettings.get().syncIntervalMs }
+            : {}),
+          onResult: result => {
           if (result.ok) {
             this.cloudPollSucceeded(repository.id);
             // Phase 10a §3.1: mirror refresh rides on the poll cycle; failures
             // only log (mirror stays ready) and the next poll retries.
             void this.mirrors.pull(repository.id).catch(() => undefined);
           } else this.cloudPollFailed(repository.id, result.status ?? 0);
-        } },
+          },
+        },
       );
       // Register before the first poll: a failing first poll (429/401) must leave
       // the repository in a known running/error state, not as "stopped".
@@ -201,6 +217,14 @@ export class MonitoringService {
     return this.watchers.has(id) || this.pollers.has(id) ? 'running' : 'stopped';
   }
   setHttpServer(server: FastifyInstance): void { this.httpServer = server; }
+
+  /** Phase 16 §3.5: re-arm every cloud poller with the current sync interval. */
+  rescheduleCloudPollers(): void {
+    for (const poller of this.pollers.values()) {
+      const candidate = poller as unknown as { reschedule?: () => void };
+      if (typeof candidate.reschedule === 'function') candidate.reschedule();
+    }
+  }
   async start(): Promise<void> {
     // §3.2: migration runs only on the daemon start path, before repositories
     // start polling (they read tokens through the selected store).
@@ -281,11 +305,19 @@ export async function runDaemon(root?: string, options: RunDaemonOptions = {}): 
   // listen, stop before service.stop so task events can still be flushed).
   const taskStore = new TaskStore(service.database);
   const taskRunner = new TaskRunner({ store: taskStore, events: service.store, registry: service.registry, controlRoot: paths.root });
-  const taskScheduler = new TaskScheduler({ store: taskStore, runner: taskRunner, registry: service.registry, events: service.store });
+  const taskScheduler = new TaskScheduler({
+    store: taskStore, runner: taskRunner, registry: service.registry, events: service.store,
+    enabled: () => service.automationSettings.get().scheduledAutomationEnabled, // Phase 16 §3.5
+  });
+  const watchEngine = new TaskWatchEngine({
+    store: taskStore, runner: taskRunner, registry: service.registry, events: service.store,
+    enabled: () => service.automationSettings.get().realtimeAutomationEnabled,
+  });
   let stopping = false;
   const stop = async () => {
     if (stopping) return;
     stopping = true;
+    watchEngine.stop();
     await taskScheduler.stop();
     await service.stop();
     try { fs.unlinkSync(paths.pid); } catch { /* already gone */ }
@@ -307,6 +339,8 @@ export async function runDaemon(root?: string, options: RunDaemonOptions = {}): 
       tokenStore: service.tokens, // Phase 9 §3.2: share the store selected by start() migration
       mirrorManager: service.mirrors, // Phase 10a: one shared mirror manager
       taskStore, taskRunner, taskScheduler, // Phase 10b: daemon-owned task stack
+      automationSettings: service.automationSettings, // Phase 16 §3.6
+      onAutomationSettingsChanged: () => service.rescheduleCloudPollers(),
       watcherState: id => service.watcherState(id),
       onRepositoryStart: id => service.startRepository(id),
       onRepositoryStop: id => service.stopRepository(id),
@@ -314,6 +348,7 @@ export async function runDaemon(root?: string, options: RunDaemonOptions = {}): 
       frontendDist: path.resolve(__dirname, '../../frontend/dist'),
     });
     await listenServer(app, options.port ?? 6500);
+    watchEngine.start();
     taskScheduler.start(); // after listen: recovers stale runs then ticks
     service.setHttpServer(app);
     const listeningPort = options.port ?? 6500;

@@ -24,7 +24,8 @@ import { FileTokenStore } from '../secrets/fileTokenStore';
 import { listGithubRepos } from '../cloud/github';
 import { listGitlabRepos } from '../cloud/gitlab';
 import { sseHub } from './sse';
-import { CreateTaskBodySchema, UpdateTaskBodySchema, type Task, type TaskRun } from '@repo-watch/shared';
+import { CreateTaskBodySchema, UpdateTaskBodySchema, TaskTypeSchema, UpdateAutomationSettingsBodySchema, type Task, type TaskRun, type AutomationSettings } from '@repo-watch/shared';
+import { AutomationSettingsStore } from '../store/settingsStore';
 import { TaskStore, readLogTail, readLogDetail } from '../tasks/taskStore';
 import { TaskRunner } from '../tasks/taskRunner';
 import { TaskScheduler } from '../tasks/scheduler';
@@ -47,6 +48,9 @@ export interface HttpServices {
   heartbeatMs?: number;
   /** Phase 12: injectable clock for /api/stats/overview (tests freeze local time). */
   now?: () => Date;
+  /** Phase 16 §3.6: automation settings store + change callback (daemon wiring). */
+  automationSettings?: AutomationSettingsStore;
+  onAutomationSettingsChanged?: (settings: AutomationSettings) => void;
   onRepositoryStart?: (id: string) => Promise<void>;
   onRepositoryStop?: (id: string) => Promise<void>;
   onCredentialDeleted?: (platform: 'github' | 'gitlab') => Promise<void>;
@@ -337,12 +341,15 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
   }
 
   app.get('/api/tasks', async request => {
-    const query = z.object({ repoId: idSchema.optional() }).parse(request.query);
-    return taskStore.listTasks(query.repoId);
+    const query = z.object({ repoId: idSchema.optional(), type: TaskTypeSchema.optional() }).parse(request.query);
+    let tasks = taskStore.listTasks(query.repoId);
+    if (query.type) tasks = tasks.filter(task => (task.type ?? 'schedule') === query.type);
+    return tasks;
   });
   app.post('/api/tasks', async (request, reply) => {
     const body = CreateTaskBodySchema.parse(request.body);
-    parseCronOrThrow(body.cron);
+    const type = body.type ?? 'schedule';
+    if (type === 'schedule') parseCronOrThrow(body.cron!); // schema already required a non-empty cron
     const repository = services.registry.get(body.repoId);
     if (!repository) throw new ApiError(404, 'REPO_NOT_FOUND', 'Repository not found');
     if (repository.archived) throw new ApiError(410, 'REPO_ARCHIVED', 'Repository is archived');
@@ -351,12 +358,18 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
     if (!isAgentAvailable(body.agent)) throw new ApiError(422, 'AGENT_NOT_FOUND', 'Agent is not installed');
     const now = new Date();
     const timestamp = now.toISOString();
+    const isWatch = type === 'watch';
     const task: Task = {
       id: randomUUID(), name: body.name, repoId: body.repoId, agent: body.agent,
-      prompt: body.prompt, cron: body.cron, templateId: body.templateId ?? null,
+      prompt: body.prompt,
+      cron: isWatch ? '' : body.cron!,
+      templateId: isWatch ? null : body.templateId ?? null,
       enabled: body.enabled ?? true, archived: false,
+      type,
+      watchPattern: isWatch ? body.watchPattern! : null,
+      watchActions: isWatch ? body.watchActions ?? ['add', 'modify'] : null,
       createdAt: timestamp, updatedAt: timestamp,
-      nextRunAt: computeNextRunAt(body.cron, body.enabled ?? true, now),
+      nextRunAt: isWatch ? null : computeNextRunAt(body.cron!, body.enabled ?? true, now),
     };
     taskStore.insertTask(task);
     return reply.code(201).send(task);
@@ -364,6 +377,12 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
   app.patch('/api/tasks/:id', async request => {
     const task = taskOr404((request.params as { id: string }).id);
     const body = UpdateTaskBodySchema.parse(request.body);
+    // Phase 16 §3.6: field sets are type-bound.
+    if ((task.type ?? 'schedule') === 'watch') {
+      if (body.cron !== undefined) throw new ApiError(400, 'VALIDATION_FAILED', 'Watch tasks have no cron');
+    } else if (body.watchPattern !== undefined || body.watchActions !== undefined) {
+      throw new ApiError(400, 'VALIDATION_FAILED', 'Schedule tasks cannot set watch fields');
+    }
     if (body.cron !== undefined) parseCronOrThrow(body.cron);
     // §3.4: only switching to a different agent is checked (same-value / no agent change never blocks).
     if (body.agent !== undefined && body.agent !== task.agent && !isAgentAvailable(body.agent)) {
@@ -377,8 +396,10 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
     const next: Task = { ...task, ...body, updatedAt: now.toISOString() };
     const cronChanged = body.cron !== undefined && body.cron !== task.cron;
     const enabledChanged = body.enabled !== undefined && body.enabled !== task.enabled;
-    // §3.3 nextRunAt rules, evaluated on the final state:
-    if (next.archived) {
+    // §3.3 nextRunAt rules, evaluated on the final state (watch tasks: always null):
+    if ((next.type ?? 'schedule') === 'watch') {
+      next.nextRunAt = null;
+    } else if (next.archived) {
       next.nextRunAt = null;
     } else if ((task.archived && !next.archived) || cronChanged || enabledChanged) {
       next.nextRunAt = computeNextRunAt(next.cron, next.enabled, now);
@@ -510,6 +531,16 @@ export async function createServer(services: HttpServices): Promise<FastifyInsta
   app.delete('/api/webhook/deliveries', async (_request, reply) => {
     webhookDeliveries.clear();
     return reply.code(204).send();
+  });
+
+  // Phase 16 §3.6: automation settings (toggles + sync interval).
+  const automationSettings = services.automationSettings ?? new AutomationSettingsStore(services.store.database);
+  app.get('/api/automation/settings', async () => automationSettings.get());
+  app.patch('/api/automation/settings', async request => {
+    const body = UpdateAutomationSettingsBodySchema.parse(request.body);
+    const next = automationSettings.update(body);
+    services.onAutomationSettingsChanged?.(next);
+    return next;
   });
   app.post('/api/webhook/secret/rotate', async (_request, reply) => {
     let secret: string;

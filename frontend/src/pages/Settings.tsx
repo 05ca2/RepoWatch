@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useAutomationSettings } from '../automation/AutomationContext';
 import { useI18n, type Language } from '../i18n/LanguageContext';
 import { useNotification } from '../notifications/NotificationContext';
 import {
@@ -35,6 +36,7 @@ function permissionLabelKey(): string {
 
 export function Settings() {
   const { t, language, setLanguage } = useI18n();
+  const { settings: automationSettings, updateSettings: updateAutomationSettings } = useAutomationSettings();
   const { settings, setTheme, setAccent, setSidebarCollapsed, setTimelineDensity } = useSettings();
   const { preferences, updatePreferences } = useNotification();
   const [statusKey, setStatusKey] = useState(permissionLabelKey);
@@ -163,6 +165,30 @@ export function Settings() {
             {t('settings.notifyTask')}
           </label>
         </div>
+      </section>
+
+      <section className={styles.section} aria-label={t('settings.syncTitle')}>
+        <h2 className={styles.sectionTitle}>{t('settings.syncTitle')}</h2>
+        <div className={styles.grid}>
+          <div className={styles.field}>
+            <label htmlFor="page-settings-sync-interval">{t('settings.syncInterval')}</label>
+            <select
+              id="page-settings-sync-interval"
+              value={automationSettings.syncIntervalMs}
+              onChange={(event) =>
+                void updateAutomationSettings({
+                  syncIntervalMs: Number(event.target.value) as 60000 | 180000 | 300000 | 600000,
+                })
+              }
+            >
+              <option value={60000}>{t('settings.sync1m')}</option>
+              <option value={180000}>{t('settings.sync3m')}</option>
+              <option value={300000}>{t('settings.sync5m')}</option>
+              <option value={600000}>{t('settings.sync10m')}</option>
+            </select>
+          </div>
+        </div>
+        <p className={styles.muted}>{t('settings.syncHint')}</p>
       </section>
 
       <section className={styles.section} aria-label={t('settings.shortcuts')}>

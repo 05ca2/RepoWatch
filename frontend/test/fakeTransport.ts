@@ -1,6 +1,8 @@
+import { DEFAULT_AUTOMATION_SETTINGS } from '@repo-watch/shared';
 import type { Transport } from '../src/api/client';
 import { PREVIEW_LIMIT_BYTES } from '../src/constants';
 import type {
+  AutomationSettings,
   CloudCredentialMeta,
   CloudRepo,
   Event,
@@ -14,6 +16,8 @@ import type {
   TaskAgentInfo,
   TaskRun,
   TaskTemplate,
+  TaskType,
+  WatchAction,
   WebhookConfig,
   WebhookDelivery,
   WebhookDeliveryList,
@@ -61,6 +65,8 @@ export interface FakeTransportOptions {
   statsOverviewError?: CloudReposErrorOption;
   statsDelayMs?: number;
   reposError?: CloudReposErrorOption;
+  automationSettings?: AutomationSettings;
+  automationSettingsError?: CloudReposErrorOption;
   statusError?: CloudReposErrorOption;
   taskRunDetailError?: CloudReposErrorOption;
   webhookDeliveriesError?: CloudReposErrorOption;
@@ -305,6 +311,10 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
   const deliveries: WebhookDelivery[] = [...(options.webhookDeliveries ?? [])];
   const taskTemplates = [...(options.taskTemplates ?? DEFAULT_TASK_TEMPLATES)];
   const taskAgents = [...(options.taskAgents ?? DEFAULT_TASK_AGENTS)];
+  const automationSettings: AutomationSettings = {
+    ...DEFAULT_AUTOMATION_SETTINGS,
+    ...(options.automationSettings ?? {}),
+  };
   const webhookConfig: WebhookConfig = {
     secretConfigured: options.webhookConfig?.secretConfigured ?? false,
     githubUrl:
@@ -673,6 +683,41 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
       return jsonResponse(200, { starred: options.starred ?? null });
     }
 
+    if (
+      segments[0] === 'api' &&
+      segments[1] === 'automation' &&
+      segments[2] === 'settings' &&
+      segments.length === 3
+    ) {
+      if (options.automationSettingsError) {
+        const { status, code, message, details } = options.automationSettingsError;
+        return errorResponse(status, code, message ?? code, details);
+      }
+      if (httpMethod === 'GET') {
+        return jsonResponse(200, { ...automationSettings });
+      }
+      if (httpMethod === 'PATCH') {
+        const patch = body as Record<string, unknown>;
+        const allowed = ['realtimeAutomationEnabled', 'scheduledAutomationEnabled', 'syncIntervalMs'];
+        const keys = Object.keys(patch);
+        if (keys.length === 0 || keys.some((key) => !allowed.includes(key))) {
+          return errorResponse(400, 'VALIDATION_FAILED', 'Invalid automation settings body');
+        }
+        if (
+          (patch.realtimeAutomationEnabled !== undefined &&
+            typeof patch.realtimeAutomationEnabled !== 'boolean') ||
+          (patch.scheduledAutomationEnabled !== undefined &&
+            typeof patch.scheduledAutomationEnabled !== 'boolean') ||
+          (patch.syncIntervalMs !== undefined &&
+            ![60000, 180000, 300000, 600000].includes(Number(patch.syncIntervalMs)))
+        ) {
+          return errorResponse(400, 'VALIDATION_FAILED', 'Invalid automation settings body');
+        }
+        Object.assign(automationSettings, patch);
+        return jsonResponse(200, { ...automationSettings });
+      }
+    }
+
     if (segments[0] === 'api' && segments[1] === 'webhook') {
       if (segments.length === 3 && segments[2] === 'config' && httpMethod === 'GET') {
         // 契约：不回显密钥
@@ -892,7 +937,18 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
       }
       if (segments.length === 2 && httpMethod === 'GET') {
         const repoFilter = url.searchParams.get('repoId');
-        return jsonResponse(200, repoFilter ? tasks.filter((task) => task.repoId === repoFilter) : tasks);
+        const typeFilter = url.searchParams.get('type') as TaskType | null;
+        if (typeFilter !== null && typeFilter !== 'schedule' && typeFilter !== 'watch') {
+          return errorResponse(400, 'VALIDATION_FAILED', 'Invalid type');
+        }
+        return jsonResponse(
+          200,
+          tasks.filter(
+            (task) =>
+              (!repoFilter || task.repoId === repoFilter) &&
+              (!typeFilter || (task.type ?? 'schedule') === typeFilter),
+          ),
+        );
       }
       if (segments.length === 2 && httpMethod === 'POST') {
         if (options.taskCreateError) {
@@ -906,7 +962,7 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
         if (
           typeof body.name !== 'string' || !body.name.trim() ||
           typeof body.prompt !== 'string' || !body.prompt.trim() ||
-          typeof body.cron !== 'string' || !parseFakeCron(body.cron) ||
+          (body.type !== 'watch' && (typeof body.cron !== 'string' || !parseFakeCron(body.cron))) ||
           !taskAgents.some((item) => item.id === body.agent)
         ) {
           return errorResponse(400, 'VALIDATION_FAILED', 'Invalid task body');
@@ -917,19 +973,46 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
         }
         const now = new Date().toISOString();
         const enabled = body.enabled !== false;
+        const taskType: TaskType = body.type === 'watch' ? 'watch' : 'schedule';
+        let watchPattern: string | null = null;
+        let watchActions: WatchAction[] | null = null;
+        if (taskType === 'watch') {
+          if (typeof body.watchPattern !== 'string' || !body.watchPattern.trim()) {
+            return errorResponse(400, 'VALIDATION_FAILED', 'watchPattern is required');
+          }
+          watchPattern = body.watchPattern.trim();
+          const validActions: WatchAction[] = ['add', 'modify', 'rename'];
+          watchActions =
+            Array.isArray(body.watchActions) && body.watchActions.length > 0
+              ? body.watchActions.filter((item: unknown): item is WatchAction =>
+                  validActions.includes(item as WatchAction),
+                )
+              : ['add', 'modify'];
+          if (watchActions.length === 0) {
+            return errorResponse(400, 'VALIDATION_FAILED', 'Invalid watchActions');
+          }
+        }
         const task: Task = {
           id: nextTaskId(),
           name: body.name,
           repoId: repo.id,
           agent: body.agent,
           prompt: body.prompt,
-          cron: body.cron,
-          templateId: typeof body.templateId === 'string' ? body.templateId : null,
+          cron: taskType === 'watch' ? '' : body.cron,
+          templateId: taskType === 'watch' ? null : typeof body.templateId === 'string' ? body.templateId : null,
+          type: taskType,
+          watchPattern,
+          watchActions,
           enabled,
           archived: false,
           createdAt: now,
           updatedAt: now,
-          nextRunAt: enabled ? nextFakeRuns(body.cron, new Date(), 1)[0] ?? null : null,
+          nextRunAt:
+            taskType === 'watch'
+              ? null
+              : enabled
+                ? nextFakeRuns(body.cron, new Date(), 1)[0] ?? null
+                : null,
         };
         tasks.push(task);
         runs[task.id] = [];
@@ -943,7 +1026,32 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
           const { status, code, message, details } = options.taskPatchError;
           return errorResponse(status, code, message ?? code, details);
         }
-        if (body.cron !== undefined && !parseFakeCron(body.cron)) {
+        const isWatchTask = (task.type ?? 'schedule') === 'watch';
+        if (isWatchTask && body.cron !== undefined) {
+          return errorResponse(400, 'VALIDATION_FAILED', 'Watch tasks do not accept cron');
+        }
+        if (!isWatchTask && (body.watchPattern !== undefined || body.watchActions !== undefined)) {
+          return errorResponse(400, 'VALIDATION_FAILED', 'Scheduled tasks do not accept watch fields');
+        }
+        if (isWatchTask && body.watchPattern !== undefined) {
+          if (typeof body.watchPattern !== 'string' || !body.watchPattern.trim()) {
+            return errorResponse(400, 'VALIDATION_FAILED', 'Invalid watchPattern');
+          }
+          body.watchPattern = body.watchPattern.trim();
+        }
+        if (isWatchTask && body.watchActions !== undefined) {
+          const validActions: WatchAction[] = ['add', 'modify', 'rename'];
+          if (
+            !Array.isArray(body.watchActions) ||
+            body.watchActions.length === 0 ||
+            !body.watchActions.every((item: unknown) =>
+              validActions.includes(item as WatchAction),
+            )
+          ) {
+            return errorResponse(400, 'VALIDATION_FAILED', 'Invalid watchActions');
+          }
+        }
+        if (!isWatchTask && body.cron !== undefined && !parseFakeCron(body.cron)) {
           return errorResponse(400, 'VALIDATION_FAILED', 'Invalid cron expression');
         }
         if (body.agent !== undefined && body.agent !== task.agent) {
@@ -957,7 +1065,9 @@ export function createFakeTransport(options: FakeTransportOptions = {}): FakeTra
         }
         const previous = { ...task };
         Object.assign(task, body, { updatedAt: new Date().toISOString() });
-        if (task.archived) {
+        if (isWatchTask) {
+          task.nextRunAt = null;
+        } else if (task.archived) {
           task.nextRunAt = null;
         } else if (
           previous.archived ||

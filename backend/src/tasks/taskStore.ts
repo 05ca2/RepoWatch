@@ -26,7 +26,9 @@ const TAIL_BYTE_WINDOW = 8_000; // 2000 chars × up to 4 bytes per UTF-8 char
 
 interface TaskRow {
   id: string; name: string; repo_id: string; agent: string; prompt: string; cron: string;
-  template_id: string | null; enabled: number; archived: number; created_at: string; updated_at: string; next_run_at: string | null;
+  template_id: string | null; enabled: number; archived: number;
+  type: string; watch_pattern: string | null; watch_actions: string | null;
+  created_at: string; updated_at: string; next_run_at: string | null;
 }
 
 interface RunRow {
@@ -35,11 +37,28 @@ interface RunRow {
   error: string | null; log_path: string; pid: number | null; pgid: number | null;
 }
 
+/** Parse a persisted watch_actions JSON array; invalid/empty → null. */
+function parseWatchActions(value: string | null): Task['watchActions'] {
+  if (!value) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed) || parsed.length === 0) return null;
+    const valid = ['add', 'modify', 'rename'];
+    if (parsed.every(item => valid.includes(item as string))) return parsed as Task['watchActions'];
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function toTask(row: TaskRow): Task {
   return {
     id: row.id, name: row.name, repoId: row.repo_id,
     agent: row.agent as Task['agent'], prompt: row.prompt, cron: row.cron,
     templateId: row.template_id, enabled: row.enabled === 1, archived: row.archived === 1,
+    type: row.type === 'watch' ? 'watch' : 'schedule',
+    watchPattern: row.watch_pattern ?? null,
+    watchActions: parseWatchActions(row.watch_actions),
     createdAt: row.created_at, updatedAt: row.updated_at, nextRunAt: row.next_run_at,
   };
 }
@@ -127,16 +146,29 @@ export class TaskStore {
 
   insertTask(task: Task): void {
     this.database.db.prepare(`INSERT INTO tasks
-      (id,name,repo_id,agent,prompt,cron,template_id,enabled,archived,created_at,updated_at,next_run_at)
-      VALUES (@id,@name,@repoId,@agent,@prompt,@cron,@templateId,@enabled,@archived,@createdAt,@updatedAt,@nextRunAt)`)
-      .run({ ...task, enabled: task.enabled ? 1 : 0, archived: task.archived ? 1 : 0 });
+      (id,name,repo_id,agent,prompt,cron,template_id,enabled,archived,type,watch_pattern,watch_actions,created_at,updated_at,next_run_at)
+      VALUES (@id,@name,@repoId,@agent,@prompt,@cron,@templateId,@enabled,@archived,@type,@watchPattern,@watchActions,@createdAt,@updatedAt,@nextRunAt)`)
+      .run({
+        ...task,
+        enabled: task.enabled ? 1 : 0, archived: task.archived ? 1 : 0,
+        type: task.type ?? 'schedule',
+        watchPattern: task.watchPattern ?? null,
+        watchActions: task.watchActions ? JSON.stringify(task.watchActions) : null,
+      });
   }
 
   updateTask(task: Task): void {
     this.database.db.prepare(`UPDATE tasks SET
       name=@name, repo_id=@repoId, agent=@agent, prompt=@prompt, cron=@cron, template_id=@templateId,
-      enabled=@enabled, archived=@archived, created_at=@createdAt, updated_at=@updatedAt, next_run_at=@nextRunAt
-      WHERE id=@id`).run({ ...task, enabled: task.enabled ? 1 : 0, archived: task.archived ? 1 : 0 });
+      enabled=@enabled, archived=@archived, type=@type, watch_pattern=@watchPattern, watch_actions=@watchActions,
+      created_at=@createdAt, updated_at=@updatedAt, next_run_at=@nextRunAt
+      WHERE id=@id`).run({
+        ...task,
+        enabled: task.enabled ? 1 : 0, archived: task.archived ? 1 : 0,
+        type: task.type ?? 'schedule',
+        watchPattern: task.watchPattern ?? null,
+        watchActions: task.watchActions ? JSON.stringify(task.watchActions) : null,
+      });
   }
 
   setNextRunAt(id: string, nextRunAt: string | null): void {

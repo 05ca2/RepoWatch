@@ -46,6 +46,7 @@ interface ActiveRun {
   runId: string;
   task: Task;
   repoPath: string;
+  filePath?: string;
   pgid: number | null;
   finalized: boolean;
   processExited: boolean;
@@ -72,9 +73,16 @@ export function localDateTime(date: Date): string {
   return `${localDate(date)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/** Replace {{date}} / {{repo}} in a prompt; the stored prompt keeps the placeholders. */
-export function replacePlaceholders(prompt: string, repoName: string, date: Date): string {
-  return prompt.replace(/\{\{date\}\}/g, localDate(date)).replace(/\{\{repo\}\}/g, repoName);
+/** Replace {{date}} / {{repo}} / {{file}} / {{fileName}} in a prompt; the stored
+ * prompt keeps the placeholders. filePath is the repo-relative watched path
+ * (Phase 16); when absent, file placeholders expand to ''. */
+export function replacePlaceholders(prompt: string, repoName: string, date: Date, filePath?: string): string {
+  const fileName = filePath ? path.posix.basename(filePath.replace(/\\/g, '/')) : '';
+  return prompt
+    .replace(/\{\{date\}\}/g, localDate(date))
+    .replace(/\{\{repo\}\}/g, repoName)
+    .replace(/\{\{file\}\}/g, filePath ?? '')
+    .replace(/\{\{fileName\}\}/g, fileName);
 }
 
 function defaultExecGit(args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs: number }): Promise<ExecGitResult> {
@@ -144,8 +152,9 @@ export class TaskRunner {
     return this.store.hasRunningRun(taskId);
   }
 
-  /** Create a running run and spawn the agent asynchronously; returns the runId. */
-  startRun(task: Task, trigger: TaskRunTrigger): string {
+  /** Create a running run and spawn the agent asynchronously; returns the runId.
+   * context.filePath supplies the {{file}}/{{fileName}} placeholders (watch runs). */
+  startRun(task: Task, trigger: TaskRunTrigger, context?: { filePath?: string }): string {
     const runId = randomUUID();
     const startedAt = this.now().toISOString();
     const logPath = path.join(this.logDir, `${runId}.log`);
@@ -155,7 +164,7 @@ export class TaskRunner {
       id: runId, taskId: task.id, trigger, status: 'running', startedAt, finishedAt: null,
       exitCode: null, commitHash: null, error: null, logPath, pid: null, pgid: null,
     });
-    const active: ActiveRun = { runId, task, repoPath: '', pgid: null, finalized: false, processExited: false, timers: [], exitWaiters: [] };
+    const active: ActiveRun = { runId, task, repoPath: '', filePath: context?.filePath, pgid: null, finalized: false, processExited: false, timers: [], exitWaiters: [] };
     this.active.set(runId, active);
     const execution = this.execute(active).catch(() => undefined);
     this.executions.add(execution);
@@ -265,7 +274,7 @@ export class TaskRunner {
     active.repoPath = repo.path;
     const spec = AGENT_SPECS[task.agent];
     if (!spec) { this.finalize(active, { status: 'failed', exitCode: null, error: 'SPAWN_FAILED', commitHash: null }); return; }
-    const prompt = replacePlaceholders(task.prompt, repo.name, this.now());
+    const prompt = replacePlaceholders(task.prompt, repo.name, this.now(), active.filePath);
     const args = buildAgentArgs(task.agent, prompt);
     const env: NodeJS.ProcessEnv = {
       ...process.env,
