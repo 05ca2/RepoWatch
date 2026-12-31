@@ -121,15 +121,39 @@ export function ManualEn() {
         <h2 className={styles.chapterTitle} id="manual-install-title">
           Installation &amp; Build
         </h2>
+        <p>
+          Two download and installation options: <strong>Homebrew</strong> (recommended, macOS) or{' '}
+          <strong>git clone</strong> (from source).
+        </p>
+        <p>Homebrew (recommended):</p>
         <pre className={styles.codeBlock}>
+          <code>brew tap 05ca2/tap</code>
+          {'\n'}
+          <code>brew install repo-watch</code>
+          {'\n'}
+          <code>repo-watch start</code>
+        </pre>
+        <p>
+          This installs the <code>repo-watch</code> command with all CLI subcommands; the formula handles
+          the <code>node</code> dependency, and the default data directory is{' '}
+          <code>~/.repository-control</code>.
+        </p>
+        <p>git clone (from source):</p>
+        <pre className={styles.codeBlock}>
+          <code>git clone https://github.com/05ca2/RepoWatch.git</code>
+          {'\n'}
+          <code>cd RepoWatch</code>
+          {'\n'}
           <code>npm install</code>
           {'\n'}
           <code>npm run build</code>
+          {'\n'}
+          <code>npx repo-watch start</code>
         </pre>
         <p>
-          After building, start the local service with <code>repo-watch start</code> or <code>npm start</code>;
-          the browser opens automatically. For the first run, follow Quick Start to register a repository or
-          add credentials.
+          The service binds only to <code>127.0.0.1</code>, port <strong>6500</strong>;{' '}
+          <code>start</code> opens the browser automatically. For the first run, follow Quick Start to
+          register a repository or add credentials.
         </p>
         <p className={styles.source}>Source: README Section 2</p>
       </section>

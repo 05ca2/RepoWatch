@@ -9,14 +9,33 @@ Local + cloud repository (GitHub / GitLab) monitoring platform. Records file add
 - Node.js **>= 20**
 - npm
 
-## 2. Installation & Build
+## 2. Download & Installation
+
+Two ways to download and install: Homebrew (recommended) or git clone from source.
+
+### Option 1: Homebrew (recommended, macOS)
+
+Installs the `repo-watch` command with all CLI subcommands (`start [--no-open]`, `stop`, `status`, `register`, `list`, `archive`, `rebuild`); the formula handles the `node` dependency, and the default data directory is `~/.repository-control`.
 
 ```bash
-npm install
-npm run build
+brew tap 05ca2/tap
+brew install repo-watch
+repo-watch start
 ```
 
-After building, start the local service with `repo-watch start` or `npm start` (binds only to `127.0.0.1`, port **6500**); `start` opens the browser automatically.
+### Option 2: git clone (source)
+
+Build and run from source:
+
+```bash
+git clone https://github.com/05ca2/RepoWatch.git
+cd RepoWatch
+npm install
+npm run build
+npx repo-watch start
+```
+
+You can also start the service with `node backend/dist/cli.js start`. The service binds only to `127.0.0.1`, port **6500**, and `start` opens the browser automatically.
 
 ## 3. CLI Commands
 

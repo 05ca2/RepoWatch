@@ -9,14 +9,33 @@
 - Node.js **≥ 20**
 - npm
 
-## 2. 安装与构建
+## 2. 下载与安装
+
+提供两种下载与安装方式（Homebrew 推荐，或 git clone 源码安装与构建）：
+
+### 方式一：Homebrew（推荐，macOS）
+
+安装后提供 `repo-watch` 命令，支持 `start [--no-open]`、`stop`、`status`、`register`、`list`、`archive`、`rebuild` 等全部 CLI 子命令；formula 自动处理 `node` 依赖，数据目录默认 `~/.repository-control`。
 
 ```bash
-npm install
-npm run build
+brew tap 05ca2/tap
+brew install repo-watch
+repo-watch start
 ```
 
-构建完成后可通过 `repo-watch start` 或 `npm start` 启动本机服务（仅监听 `127.0.0.1`，端口固定 **6500**），`start` 成功后自动打开浏览器。
+### 方式二：git clone（源码）
+
+源码方式的安装与构建步骤如下：
+
+```bash
+git clone https://github.com/05ca2/RepoWatch.git
+cd RepoWatch
+npm install
+npm run build
+npx repo-watch start
+```
+
+也可用 `node backend/dist/cli.js start` 启动。服务仅监听 `127.0.0.1`，端口固定 **6500**，`start` 成功后自动打开浏览器。
 
 ## 3. CLI 命令
 

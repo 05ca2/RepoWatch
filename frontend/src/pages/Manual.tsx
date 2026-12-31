@@ -129,14 +129,37 @@ function ManualZh() {
         <h2 className={styles.chapterTitle} id="manual-install-title">
           安装与构建
         </h2>
+        <p>
+          提供两种下载与安装方式：<strong>Homebrew</strong>（推荐，macOS）与{' '}
+          <strong>git clone</strong>（源码方式）。
+        </p>
+        <p>Homebrew（推荐）：</p>
         <pre className={styles.codeBlock}>
+          <code>brew tap 05ca2/tap</code>
+          {'\n'}
+          <code>brew install repo-watch</code>
+          {'\n'}
+          <code>repo-watch start</code>
+        </pre>
+        <p>
+          安装后提供 <code>repo-watch</code> 命令，支持全部 CLI 子命令；formula 自动处理{' '}
+          <code>node</code> 依赖，数据目录默认 <code>~/.repository-control</code>。
+        </p>
+        <p>git clone（源码）：</p>
+        <pre className={styles.codeBlock}>
+          <code>git clone https://github.com/05ca2/RepoWatch.git</code>
+          {'\n'}
+          <code>cd RepoWatch</code>
+          {'\n'}
           <code>npm install</code>
           {'\n'}
           <code>npm run build</code>
+          {'\n'}
+          <code>npx repo-watch start</code>
         </pre>
         <p>
-          构建后可通过 <code>repo-watch start</code> 或 <code>npm start</code>{' '}
-          启动本机服务，成功后自动打开浏览器；首次使用建议先按「快速上手」注册仓库或配置凭据。
+          服务仅监听 <code>127.0.0.1</code>，端口固定 <strong>6500</strong>；{' '}
+          <code>start</code> 成功后自动打开浏览器；首次使用建议先按「快速上手」注册仓库或配置凭据。
         </p>
         <p className={styles.source}>来源：README §2</p>
       </section>
